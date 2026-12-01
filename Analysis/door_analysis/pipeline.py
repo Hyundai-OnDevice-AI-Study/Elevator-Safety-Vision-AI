@@ -31,6 +31,10 @@ class AnalysisPipeline:
 
     def handle(self, msg: Any) -> List[Any]:
         if isinstance(msg, PoseFrame):
+            if self.sm.inp.door == "open":              # 12/01 추가 -> 문 열림: 끼일 수 없음 → 자세 판정을 하지 않고 기록도 쌓지 않음
+                self.pose.reset()
+                self.last = None
+                return self.sm.on_pose(msg.ts, 0, [], False, False, msg.status)   # 비전이 살아 있다는 것만 알림
             a = self.pose.update(msg, self.rules.get("pet"))
             self.last = a
             leaning = any(p.flags.get("leaning_on_door") for p in a.persons)
