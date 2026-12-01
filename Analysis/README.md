@@ -1,7 +1,8 @@
 # Analysis — 해석·조건판별 팀
 
-비전이 보낸 **PoseFrame** 을 받아 자세 규칙으로 수준(0 NORMAL / 1 OBSERVE / 2 CAUTION / 3 DANGER)을 판단하고,
-압력·문·카 상태와 합쳐 **안전 상태**를 정해 제어 명령(`ActionCommand`)을 낸다.
+끈 끼임은 **IR 브레이크빔**(카 도어-승강장 도어 사이 틈, 위·아래 2개)이 직접 감지한다.
+자세는 비전이 보낸 **PoseFrame** 으로 '외력에 의한 흐트러짐'만 판단한다(0 NORMAL / 2 CAUTION / 3 DANGER).
+상태 머신이 빔·자세·문·카 상태를 합쳐 **안전 상태**를 정해 제어 명령(`ActionCommand`)을 낸다.
 모델·영상 없이, 비전이 녹화한 jsonl 만으로 개발·채점할 수 있다.
 
 출력은 사람마다 `level`(안정화된 수준)과 `raw_level`(그 프레임 규칙만으로 낸 순간 수준) 두 가지.
@@ -10,14 +11,14 @@
 
 ```
 door_analysis/
-  pose_features.py     설계 문서 3장 ① 자세 규칙 (PoseAnalyzer)
+  pose_features.py     자세 흐트러짐 규칙 (PoseAnalyzer)
   smoothing.py         One Euro 필터 (키포인트 떨림 제거, 관절별 신뢰도 게이트·끊김 후 초기화)
   stabilizer.py        수준 안정화 (최소 지속·유지 시간)
   scoring.py           채점 기준 (evaluate·stress·테스트 공용)
   state.py             안전 상태 머신 (6상태, 래치, 출발 보류, 명령)
   pipeline.py          PoseAnalyzer + 상태 머신 묶음 (메시지 넣으면 내보낼 메시지가 나옴)
 config/
-  rules.json           임계값 (pose · pet · pressure · vision_timeout_s). 코드에 숫자 넣지 않기
+  rules.json           임계값 (pose · pet · beam · state · vision_timeout_s). 코드에 숫자 넣지 않기
   scenarios/labels.json  채점용 영상 목록 (경로는 Analysis/ 기준)
 data/poses/            비전이 녹화한 PoseFrame jsonl
 tools/evaluate.py      시나리오 채점 (통과율, 미탐, 오탐, 단계별 첫 시각, 감지 지연)
@@ -45,32 +46,24 @@ python tools/evaluate.py --labels config/scenarios/labels.json --timeline   # �
 2. `evaluate.py --timeline` 로 프레임별 수준 확인 → 실패한 시나리오의 `debug` 값(wrist_d, hip_v_to_door, lean …)을 보고 `rules.json` 수정
 3. 수정 후 **모든** 시나리오를 다시 채점 (하나 고치면 다른 게 깨지는지 확인)
 
-## DANGER 근거 4가지
+## 자세 규칙 (외력에 의한 흐트러짐)
 
-| 근거 (`reasons`) | 내용 |
-|---|---|
-| `dragged_toward_door` | 걷지 않는데, 문틈 근처(몸통 0.35배 이내)에 있는 손을 따라 몸이 문쪽으로 끌려감 |
-| `pulled_then_dragged` | 몸이 멈춘 채 팔이 문쪽으로 곧게 당겨진 뒤(줄이 팽팽해짐) 몸이 문쪽으로 움직임. 손이 멀어도 됨. 걷지 않아야 하고 손이 먼저 움직였어야 함 (목줄 쥐고 걸어 나가는 정상 동작 제외) |
-| `hand_sliding_along_gap` | 문에 닿은 손이 문틈을 따라 2.0 torso/s 이상으로 미끄러짐 |
-| `collapse_after_brace` | 최근 1초 안에 버팀(수준 2)이 있었고, 엉덩이가 발보다 문쪽으로 갑자기 쏠림 |
+| 수준 | 근거 (`reasons`) | 내용 |
+|---|---|---|
+| 3 | `dragged_toward_door` | 걷지 않는데, 몸이 기운 상태(또는 방금 버팀)로 엉덩이가 문쪽으로 `drag_speed` 이상 이동 |
+| 3 | `collapse_after_brace` | 최근 1초 안에 버팀이 있었고, 엉덩이가 발보다 문쪽으로 갑자기 쏠림 |
+| 2 | `bracing_against_door` | 상체를 문 반대쪽으로 `lean_away` 이상 기울인 채 `brace_s` 유지 |
 
-## 비자발성(끌림) 판단
-
-- **걷기**: 문 방향 발목 간격이 +/- 로 바뀌는 횟수가 초당 1번(`gait_rate_max`)을 넘으면 걷는 중. 발이 안 보이면 '모름'
-- **손 먼저**: 손목의 문쪽 속도가 엉덩이보다 0.1초 이상 먼저 올라감(`order_lead_s`), 또는 팔이 굽힘→폄으로 바뀐 뒤 몸이 움직임.
-  발이 보이면 둘 중 하나, 발이 안 보이면 둘 다 필요
-- 걷기 판정은 걸음을 세므로 걷기 시작한 첫 한두 걸음은 놓친다 → 손 먼저 근거가 그 틈을 막는다
+- **걷기**: 문 방향 발목 간격이 +/- 로 바뀌는 횟수가 초당 1번(`gait_rate_max`)을 넘으면 걷는 중. 발이 안 보이면 걷지 않는 것으로 본다
+- **기울어짐**이 외력의 근거다. 똑바로 선 채 몸 전체가 움직이는 것(걸어서 다가감, 카메라 흔들림)은 흐트러짐으로 보지 않는다
+- 기울기는 절대값이 아니라 **그 사람의 평소 기울기에서 벗어난 정도**로 본다. 비스듬한 광각 CCTV 에서는 똑바로 선 사람도
+  0.25 정도 기울어 보인다(cam03 실측). 평소 기울기는 `lean_base_tau_s` 로 천천히 따라가고, 크게 기운 프레임은 반영하지 않는다
+- `leaning_on_door`(등을 문에 기댐)는 수준과 별개 플래그로 내보낸다
 
 ## 가짜 시나리오 (`common/door_common/fake_pose.py`)
 
 - 저장소 9종 + v0.4 합성 8종(`v04_*`). 시나리오마다 문 설정이 달라 `door_config(name)` 으로 받는다
-- `v04_S7_slide`(손이 문에 안 닿은 채 줄만 미끄러짐)는 가상 pivot(3단계)이 있어야 잡을 수 있어 **알려진 한계**로 표시.
-  테스트에서는 xfail, `evaluate.py --sim` 에서는 `[알려진 한계]`
-
-## FPS 요구 (stress.py 결과)
-
-15fps·8fps 에서는 알려진 한계를 빼고 전부 통과. **5fps 에서는 빠른 손 미끄러짐(`slide`, 0.4초짜리)을 자주 놓친다**
-(2프레임밖에 안 잡힘). Pi 에서 해석에 들어오는 PoseFrame 이 **8fps 이상**이어야 한다.
+- 손만 움직이는 시나리오(`point_gap`, `slide`, `v04_S7_slide`)는 끈 감지가 빔 몫이므로 자세 수준을 기대하지 않는다
 
 ## 안전 상태 머신 (`state.py`)
 
@@ -78,13 +71,17 @@ python tools/evaluate.py --labels config/scenarios/labels.json --timeline   # �
 |---|---|---|---|
 | DOOR_OPEN | 문 open | 부저·경광등 off, (보류 중이면) 출발 보류 해제 | 문 closing/closed |
 | MONITORING | 문 닫힘, 근거 없음 | 부저·경광등 off | 근거 생기면 |
-| WARNING | 자세 CAUTION · 압력 상승 · 문에 기댐 · 반려동물 문 앞 | 경광등 노랑, 부저 짧게, 음성 안내. 카가 서 있으면 출발 보류 (기댐만으로는 보류 안 함) | 근거 사라지고 1.5초 |
-| DANGER_PRE | **카가 서 있을 때** 자세 DANGER, 또는 자세 CAUTION + 압력, 또는 반려동물 + 압력 | **문 다시 열기**, 출발 보류, 부저 연속, 빨강, 음성, 비상 전송 | **문이 열릴 때까지 유지** |
-| DANGER_MOVING | **카가 움직일 때** 같은 근거 (또는 DANGER_PRE 중 카가 움직임) | **비상정지**, 부저 연속, 빨강, 음성, 비상 전송 | **관리자 리셋까지 유지** (`state.danger_moving_reset`) → 리셋 시 `emergency_reset` |
+| WARNING | 자세 흐트러짐(수준 3) · 문에 기댐 · 반려동물 문 앞 | 경광등 노랑, 부저 짧게, 음성 안내. 카가 서 있으면 출발 보류 (기댐만으로는 보류 안 함) | 근거 사라지고 1.5초 |
+| DANGER_PRE | **카가 서 있을 때** 빔 끊김 | **문 다시 열기**, 출발 보류, 부저 연속, 빨강, 음성, 비상 전송 | **문이 열릴 때까지 유지** |
+| DANGER_MOVING | **카가 움직일 때** 빔 끊김 (또는 DANGER_PRE 중 카가 움직임) | **비상정지**, 부저 연속, 빨강, 음성, 비상 전송 | **관리자 리셋까지 유지** (`state.danger_moving_reset`) → 리셋 시 `emergency_reset` |
 | FAULT | PoseFrame 이 `vision_timeout_s` 동안 없음 / status 오류 지속 / 장치 고장 이벤트 | 경광등 노랑 점멸, 음성, 고장 알림, 카가 서 있으면 출발 보류 | 원인 해소 |
 
-우선순위 DANGER_MOVING > DANGER_PRE > FAULT > WARNING > MONITORING. 압력은 `pressure.threshold_g` 를 정하기 전까지 쓰지 않는다
-(영점은 문이 열릴 때마다 다시 잡는다). `PoseAnalyzer` 결과는 순간 근거이고, 래치는 상태 머신이 맡는다.
+우선순위 DANGER_MOVING > DANGER_PRE > FAULT > WARNING > MONITORING. `PoseAnalyzer` 결과는 순간 근거이고, 래치는 상태 머신이 맡는다.
+
+**빔 판단** (`rules.json` 의 `beam`): 문이 `closed` 가 되고 `settle_s` 가 지난 뒤부터 본다. 그때 빔이 끊겨 있거나,
+그 뒤 `memory_s` 안에 한 번이라도 끊겼으면 끼임이다. 카가 움직이면 끈이 틈 안에서 위아래로 쓸리며 빔을 잠깐만 가리므로
+'끊김 지속 시간'이 아니라 '한 번이라도 끊김'을 본다. 문이 열려 있을 때의 끊김(사람이 지나감)은 무시한다.
+빔 이벤트는 `DeviceEvent(kind="beam", value="top_blocked" | "top_clear" | "bottom_blocked" | "bottom_clear")`, 디바운스는 센싱 쪽에서 한다.
 
 센싱·제어 팀과 주고받는 이벤트·명령 이름은 `common/door_common/messages.py` 의 `DeviceEvent`·`ActionCommand` 주석에 정리했다
 (`operator: reset`, `car: block_start/block_end/emergency_stop/emergency_reset`, `notify: emergency/fault` 등).

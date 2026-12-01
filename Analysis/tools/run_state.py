@@ -7,7 +7,7 @@
   python tools/run_state.py --label cam03_leash_drag --record out/cam03_state.jsonl
 
 events 의 시각은 첫 PoseFrame 기준 초. kind: door(open/closing/closed) · car(stopped/moving) ·
-fault(원인/clear) · operator(reset).
+beam(top_blocked/top_clear/bottom_blocked/bottom_clear) · fault(원인/clear) · operator(reset).
 """
 import argparse
 import json

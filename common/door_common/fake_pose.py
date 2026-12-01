@@ -198,10 +198,11 @@ EXPECTED = {
     "normal": {"max_level": 0},
     "button_press": {"max_level": 0},
     "back_lean": {"max_level": 0, "flag": "leaning_on_door"},
-    "point_gap": {"max_level": 1},
+    "point_gap": {"max_level": 0},                   # 손 위치만 바뀜 → 자세 흐트러짐 없음 (끈 감지는 빔 몫)
     "brace": {"max_level": 2},
     "dragged": {"max_level": 3, "danger_after": 1.0},
-    "slide": {"max_level": 3, "danger_after": 1.0},
+    "slide": {"max_level": 0},                       # 손만 문틈을 따라 미끄러짐 → 빔 몫
+
     "walk_out": {"max_level": 0},
     "leash_yank": {"max_level": 3, "danger_after": 2.0},
 }
@@ -354,9 +355,8 @@ EXPECTED.update({
     "v04_S3_button": {"max_level": 0, "duration": 5.0},
     "v04_S5_self_pull": {"max_level": 2, "duration": 5.0},
     "v04_S6_dragged": {"max_level": 3, "danger_after": 2.0, "duration": 5.0},
-    "v04_S7_slide": {"max_level": 3, "danger_after": 2.0, "duration": 5.0,
-                     "known_gap": "손이 문에 안 닿은 채 줄만 미끄러짐 → 가상 pivot(3단계) 필요"},
-    "v04_S8_rigid_shift": {"max_level": 1, "duration": 4.0},
+    "v04_S7_slide": {"max_level": 2, "duration": 5.0},       # 몸은 버팀만, 줄 미끄러짐은 빔 몫
+    "v04_S8_rigid_shift": {"max_level": 0, "duration": 4.0},
     "v04_S9_dragged_feet_hidden": {"max_level": 3, "danger_after": 2.0, "duration": 5.0},
 })
 

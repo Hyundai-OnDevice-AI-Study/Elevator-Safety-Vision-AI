@@ -85,8 +85,9 @@ class PressureSample:
 @dataclass
 class DeviceEvent:
     ts: float
-    kind: str                         # "door" | "car" | "fault" | "operator"
+    kind: str                         # "door" | "car" | "beam" | "fault" | "operator"
     value: str                        # door: open/closing/closed, car: stopped/moving,
+                                      # beam: top_blocked/top_clear/bottom_blocked/bottom_clear (디바운스 후),
                                       # fault: 원인 문자열 또는 "clear"(고장 해제), operator: "reset"(DANGER_MOVING 해제)
     type: str = "DeviceEvent"
     v: int = SCHEMA_VERSION

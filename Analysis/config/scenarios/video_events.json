@@ -1,0 +1,27 @@
+{
+  "_comment": "run_video.py 용 가짜 장치 이벤트. 키는 영상 파일 이름(확장자 제외). 항목: [초, kind, value] 또는 [초, \"beam\", \"top\"|\"bottom\", 끊김 지속초] (지속초가 지나면 *_clear 자동 추가). kind: door(open/closing/closed) · car(stopped/moving) · beam(top_blocked/top_clear/bottom_blocked/bottom_clear) · fault(원인/clear) · operator(reset). 시각은 영상을 보고 맞춘 값이 아니라 가정값이니 영상에 맞게 고칠 것. 영상에 없는 이름은 _default 를 쓴다.",
+  "_default": [
+    [0.0, "door", "open"], [0.8, "door", "closing"], [1.5, "door", "closed"], [2.0, "car", "moving"],
+    [4.5, "beam", "top", 0.15]
+  ],
+  "cam03_leash_drag": [
+    [0.0, "door", "open"], [0.8, "door", "closing"], [1.5, "door", "closed"], [2.0, "car", "moving"],
+    [4.5, "beam", "top", 0.1]
+  ],
+  "leash_entrap_001": [
+    [0.0, "door", "open"], [1.0, "door", "closing"], [1.8, "door", "closed"],
+    [2.5, "car", "moving"], [5.0, "beam", "top", 0.1], [8.0, "operator", "reset"]
+  ],
+  "leash_entrap_002": [
+    [0.0, "door", "open"], [0.8, "door", "closing"], [1.5, "door", "closed"], [2.0, "car", "moving"],
+    [4.0, "beam", "top", 0.1], [4.6, "beam", "bottom", 0.1]
+  ],
+  "lift_entrap_001": [
+    [0.0, "door", "open"], [1.0, "door", "closing"], [1.8, "door", "closed"],
+    [3.0, "beam", "bottom", 0.5]
+  ],
+  "scarf_entrap_001": [
+    [0.0, "door", "open"], [0.8, "door", "closing"], [1.5, "door", "closed"], [2.5, "car", "moving"],
+    [4.0, "beam", "top", 0.1], [7.0, "operator", "reset"]
+  ]
+}
