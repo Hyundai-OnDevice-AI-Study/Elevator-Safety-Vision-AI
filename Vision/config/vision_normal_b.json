@@ -1,0 +1,43 @@
+{
+  "_comment": "정상 탑승 영상 카메라 B (회색 카 '3号门左', 문 정면을 내려다보는 천장 시점, 576x704). 대상: normal_clean_001, normal_crouch_001, normal_crouch_002, normal_crowd_002, normal_fall_001, normal_fall_002, normal_leash_001, normal_ride_002, normal_wheelchair_001. 문틈은 여러 프레임 중간값 화면에서 닫힌 문 가운데 어두운 틈을 직선으로 맞춘 값.",
+  "vision": {
+    "video": "",
+    "pose_model": "models/yolo11n-pose_320.onnx",
+    "input_size": 320,
+    "conf_thr": 0.4,
+    "iou_thr": 0.5,
+    "max_persons": 5,
+    "threads": 4,
+    "realtime": true,
+    "loop": false,
+    "resize_width": 576
+  },
+  "pet": {
+    "enabled": true,
+    "model": "models/yolo11n_320.onnx",
+    "input_size": 320,
+    "conf_thr": 0.35,
+    "every_n": 3
+  },
+  "door": {
+    "gap_p1": [
+      0.4948,
+      0.075
+    ],
+    "gap_p2": [
+      0.5035,
+      0.535
+    ],
+    "zone_width": 0.08,
+    "button_panel": [
+      0.74,
+      0.29,
+      0.88,
+      0.46
+    ],
+    "inside_point": [
+      0.4,
+      0.75
+    ]
+  }
+}
