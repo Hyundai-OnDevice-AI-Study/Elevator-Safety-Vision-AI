@@ -95,8 +95,8 @@ def test_real_cam03_leash_drag():
     t0 = frames[0].ts
     levels = [(f.ts - t0, a.update(f).level) for f in frames]
     assert all(l == 0 for t, l in levels if t < 3.9)                 # 사건 전(가만히 서서 휴대폰)에는 정상
-    assert any(l >= 2 for t, l in levels if t < 5.5)                 # 목줄에 팔이 당겨지면 경계
-    assert any(l == 3 for t, l in levels)                            # 끌려가면 위험
+    assert any(l == 3 for t, l in levels)                            # 끌려가면 흐트러짐
+    # 팔이 목줄에 당겨지는 단계(~5.5s)는 끈 감지라 빔 몫. 자세는 몸이 끌려갈 때(~6.0s)부터 본다
     first3 = next(t for t, l in levels if l == 3)
     assert first3 <= 6.2                                             # v0.4 반영 전 6.35s → 6.10s
     assert all(l == 3 for t, l in levels if t >= first3)             # 안정화: 끝까지 깜빡이지 않음
@@ -155,12 +155,13 @@ def _rigid_shift(t):
     return b
 
 
-def test_pulled_then_dragged_with_hand_far_from_gap():
+def test_dragged_after_bracing_with_hand_far_from_gap():
+    """손 위치와 상관없이, 버티던 몸이 걷지 않고 문쪽으로 끌려가면 흐트러짐(수준 3)."""
     tl = _run(_pulled_far)
     assert all(l < 3 for t, l, _, _ in tl if t < 1.5)
     hits = [(t, rs) for t, l, _, rs in tl if l == 3]
     assert hits and hits[0][0] < 2.6
-    assert any("pulled_then_dragged" in rs for _, rs in hits)
+    assert any("dragged_toward_door" in rs for _, rs in hits)
 
 
 def test_walk_out_holding_leash_is_not_danger():

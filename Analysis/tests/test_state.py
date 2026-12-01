@@ -9,7 +9,7 @@ for _d in ("Analysis",):
 
 from door_analysis.state import (DANGER_MOVING, DANGER_PRE, DOOR_OPEN, FAULT, MONITORING,  # noqa: E402
                                  WARNING, SafetyStateMachine)
-from door_common.messages import ActionCommand, DeviceEvent, PressureSample, StateChange  # noqa: E402
+from door_common.messages import ActionCommand, DeviceEvent, StateChange  # noqa: E402
 
 
 def cmds(outs):
@@ -42,15 +42,8 @@ class Sim:
         self.log += out
         return out
 
-    def press(self, grams, seconds=0.1, level=0):
-        out = []
-        end = self.t + seconds
-        while self.t < end - 1e-9:
-            self.t = round(self.t + 0.1, 3)
-            out += self.sm.on_pressure(PressureSample(self.t, 0, grams))
-            out += self.sm.on_pose(self.t, level, [])
-        self.log += out
-        return out
+    def beam(self, name, blocked):
+        return self.dev("beam", f"{name}_{'blocked' if blocked else 'clear'}")
 
 
 def test_door_cycle():
@@ -62,16 +55,22 @@ def test_door_cycle():
     assert states(s.dev("door", "open")) == [DOOR_OPEN]
 
 
-def test_warning_blocks_start_and_clears_after_hold():
+def test_pose_alone_warns_blocks_start_and_clears_after_hold():
     s = Sim()
     s.pose(0, 0.5)
-    out = s.pose(2)
-    assert states(out) == [WARNING]
+    out = s.pose(3)
+    assert states(out) == [WARNING]                    # 자세만으로는 위험이 아니라 경고
     assert ("car", "block_start") in cmds(out) and ("beacon", "yellow") in cmds(out)
     out = s.pose(0, 1.4)
     assert s.sm.state == WARNING                       # 경고 유지 시간 1.5초
     out = s.pose(0, 0.3)
     assert states(out) == [MONITORING] and ("car", "block_end") in cmds(out)
+
+
+def test_pose_caution_alone_does_nothing():
+    s = Sim()
+    s.pose(2, 1.0)
+    assert s.sm.state == MONITORING
 
 
 def test_leaning_warns_without_blocking():
@@ -83,21 +82,61 @@ def test_leaning_warns_without_blocking():
     assert say and "기대" in say[0]
 
 
-def test_danger_while_stopped_reopens_door_and_latches_until_open():
+def test_pet_near_door_warns_and_blocks():
     s = Sim()
-    out = s.pose(3)
+    out = s.pose(0, pet_near=True)
+    assert states(out) == [WARNING] and ("car", "block_start") in cmds(out)
+
+
+def test_beam_while_stopped_reopens_door_and_latches_until_open():
+    s = Sim()
+    s.pose(0, 0.5)
+    out = s.beam("top", True)
     assert states(out) == [DANGER_PRE]
     c = cmds(out)
     assert ("door", "open") in c and ("car", "block_start") in c and ("notify", "emergency") in c
-    s.pose(0, 2.0)
-    assert s.sm.state == DANGER_PRE                    # 해석 수준이 내려가도 문이 열릴 때까지 유지
+    s.beam("top", False)
+    s.pose(0, 3.0)
+    assert s.sm.state == DANGER_PRE                    # 빔이 다시 이어져도 문이 열릴 때까지 유지
     out = s.dev("door", "open")
     assert states(out) == [DOOR_OPEN] and ("car", "block_end") in cmds(out)
 
 
+def test_beam_ignored_while_door_open_and_before_settle():
+    s = Sim(door="open")
+    s.pose(0)
+    s.beam("top", True)                                # 문이 열려 있을 때는 사람이 지나가며 끊음
+    s.pose(0, 0.5)
+    assert s.sm.state == DOOR_OPEN
+    s.beam("top", False)
+    s.dev("door", "closed")
+    s.beam("bottom", True)                             # 문 닫힘 직후(settle_s 전)의 흔들림
+    s.beam("bottom", False)
+    s.pose(0, 1.0)
+    assert s.sm.state == MONITORING
+
+
+def test_beam_already_blocked_when_door_closes_is_danger():
+    s = Sim(door="open")
+    s.pose(0)
+    s.beam("bottom", True)
+    s.dev("door", "closed")                            # 끈이 빔 높이에 걸친 채로 문이 닫힘
+    s.pose(0, 0.5)
+    assert s.sm.state == DANGER_PRE
+
+
+def test_short_beam_break_while_moving_is_danger_moving():
+    s = Sim(car="moving")
+    s.pose(0, 0.5)
+    out = s.beam("top", True) + s.beam("top", False)   # 움직이는 끈이 빔을 잠깐 지나감
+    assert states(out) == [DANGER_MOVING]
+    assert ("car", "emergency_stop") in cmds(out) and ("door", "open") not in cmds(out)
+
+
 def test_danger_pre_becomes_moving_if_car_moves():
     s = Sim()
-    s.pose(3)
+    s.pose(0, 0.5)
+    s.beam("top", True)
     out = s.dev("car", "moving")
     assert states(out) == [DANGER_MOVING] and ("car", "emergency_stop") in cmds(out)
     out += s.dev("car", "stopped") + s.pose(0, 1.0)
@@ -106,11 +145,11 @@ def test_danger_pre_becomes_moving_if_car_moves():
 
 def test_danger_while_moving_needs_manual_reset():
     s = Sim(car="moving")
-    out = s.pose(3)
-    assert states(out) == [DANGER_MOVING]
-    assert ("car", "emergency_stop") in cmds(out) and ("door", "open") not in cmds(out)
+    s.pose(0, 0.5)
+    s.beam("top", True)
+    s.beam("top", False)
     s.dev("car", "stopped")
-    s.pose(0, 1.0)
+    s.pose(0, 3.0)
     s.dev("door", "open")
     assert s.sm.state == DANGER_MOVING                 # 문이 열려도 관리자 리셋 전까지 유지
     out = s.dev("operator", "reset")
@@ -119,18 +158,21 @@ def test_danger_while_moving_needs_manual_reset():
 
 def test_danger_moving_reset_on_door_open_option():
     s = Sim({"state": {"danger_moving_reset": "door_open"}}, car="moving")
-    s.pose(3)
+    s.pose(0, 0.5)
+    s.beam("top", True)
+    s.beam("top", False)
     s.dev("car", "stopped")
     out = s.dev("door", "open")
     assert states(out) == [DOOR_OPEN] and ("car", "emergency_reset") in cmds(out)
 
 
-def test_reset_while_danger_remains_goes_back_to_danger_pre():
+def test_reset_while_beam_still_blocked_goes_back_to_danger_pre():
     s = Sim(car="moving")
-    s.pose(3)
+    s.pose(0, 0.5)
+    s.beam("bottom", True)
     s.dev("car", "stopped")
-    out = s.dev("operator", "reset")
-    out += s.pose(3)
+    out = s.dev("operator", "reset")                   # 끈이 아직 끼어 있음
+    out += s.pose(0)
     assert s.sm.state == DANGER_PRE and ("door", "open") in cmds(out)
 
 
@@ -152,61 +194,22 @@ def test_vision_error_status_is_fault():
 
 def test_danger_overrides_fault():
     s = Sim()
-    s.pose(0)
+    s.pose(0, 0.5)
     s.dev("fault", "door_sensor")
     assert s.sm.state == FAULT
-    assert states(s.pose(3)) == [DANGER_PRE]
+    assert states(s.beam("top", True)) == [DANGER_PRE]
     s.dev("fault", "clear")
-
-
-def test_pressure_rules():
-    rules = {"pressure": {"threshold_g": 50, "sustain_s": 0.3}}
-    s = Sim(rules)
-    s.press(1000, 0.3)                                  # 첫 값이 영점
-    s.press(1030, 1.0)
-    assert s.sm.state == MONITORING                     # 기준 미만
-    s.press(1100, 0.2)
-    assert s.sm.state == MONITORING                     # 순간 충격(0.3초 미만)은 무시
-    s.press(1000, 0.5)
-    s.press(1100, 0.5)
-    assert s.sm.state == WARNING                        # 압력만으로는 경고
-    out = s.press(1100, 0.1, level=2)
-    assert states(out) == [DANGER_PRE]                  # 버팀 자세 + 압력 → 위험
-
-
-def test_pet_near_door_with_pressure_is_danger():
-    rules = {"pressure": {"threshold_g": 50, "sustain_s": 0.2}}
-    sm = SafetyStateMachine(rules, door="closed", car="stopped", start_ts=0.0)
-    sm.on_pressure(PressureSample(0.1, 0, 0))
-    sm.on_pose(0.1, 0, [], pet_near=True)
-    assert sm.state == WARNING
-    for i in range(2, 6):
-        sm.on_pressure(PressureSample(i / 10, 0, 80))
-        sm.on_pose(i / 10, 0, [], pet_near=True)
-    assert sm.state == DANGER_PRE
-
-
-def test_pressure_baseline_resets_on_door_open():
-    rules = {"pressure": {"threshold_g": 50, "sustain_s": 0.0}}
-    sm = SafetyStateMachine(rules, door="closed", car="stopped", start_ts=0.0)
-    sm.on_pressure(PressureSample(0.1, 0, 0))
-    sm.on_device(DeviceEvent(0.2, "door", "open"))
-    sm.on_pressure(PressureSample(0.3, 0, 500))          # 문 열린 뒤 첫 값 = 새 영점 (예: 사람이 기댄 채로 영점)
-    sm.on_device(DeviceEvent(0.4, "door", "closed"))
-    sm.on_pose(0.5, 0, [])
-    sm.on_pressure(PressureSample(0.5, 0, 520))
-    assert sm.state == MONITORING
 
 
 def test_commands_only_on_transition():
     s = Sim()
-    first = s.pose(2)
-    again = s.pose(2, 1.0)
+    first = s.pose(3)
+    again = s.pose(3, 1.0)
     assert cmds(first) and not cmds(again)              # 같은 상태에서 명령을 반복하지 않음
 
 
 def test_pipeline_resets_pose_on_door_open_and_runs_cam03():
-    """해석 + 상태 머신: cam03 재생 → 카 이동 중 위험 → DANGER_MOVING."""
+    """해석 + 상태 머신: cam03 재생 + 이동 중 빔 끊김 → DANGER_MOVING."""
     import json
     sys.path.insert(0, os.path.join(_ROOT, "Analysis", "tools"))
     from run_state import run
@@ -217,9 +220,10 @@ def test_pipeline_resets_pose_on_door_open_and_runs_cam03():
     rules = json.load(open(os.path.join(_ROOT, "Analysis", "config", "rules.json"), encoding="utf-8"))
     frames = [f for f in read_jsonl(os.path.join(_ROOT, "Analysis", "tests", "data", "cam03_leash_drag.jsonl"))
               if isinstance(f, PoseFrame)]
-    events = [[0.0, "door", "open"], [0.8, "door", "closing"], [1.5, "door", "closed"], [2.0, "car", "moving"]]
+    events = [[0.0, "door", "open"], [0.8, "door", "closing"], [1.5, "door", "closed"], [2.0, "car", "moving"],
+              [5.8, "beam", "top_blocked"], [5.9, "beam", "top_clear"]]
     final, log = run(frames, DoorGeometry.from_config(cfg), rules, events, quiet=True)
     seq = [(round(t, 2), m.state) for t, m in log if isinstance(m, StateChange)]
-    assert [s for _, s in seq] == [MONITORING, WARNING, DANGER_MOVING]
-    assert next(t for t, s in seq if s == DANGER_MOVING) <= 6.2
+    assert seq[0][1] == MONITORING
+    assert next(t for t, s in seq if s == DANGER_MOVING) <= 5.85
     assert final == DANGER_MOVING
