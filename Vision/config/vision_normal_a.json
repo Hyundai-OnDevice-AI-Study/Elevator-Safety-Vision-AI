@@ -1,0 +1,43 @@
+{
+  "_comment": "정상 탑승 영상 카메라 A (스테인리스 카, 비스듬한 천장 시점, 576x704). 대상: normal_crowd_001, normal_crowd_003, normal_hold_001, normal_ride_001. 문틈은 여러 프레임 중간값 화면에서 닫힌 문 가운데 어두운 틈을 직선으로 맞춘 값.",
+  "vision": {
+    "video": "",
+    "pose_model": "models/yolo11n-pose_320.onnx",
+    "input_size": 320,
+    "conf_thr": 0.4,
+    "iou_thr": 0.5,
+    "max_persons": 5,
+    "threads": 4,
+    "realtime": true,
+    "loop": false,
+    "resize_width": 576
+  },
+  "pet": {
+    "enabled": true,
+    "model": "models/yolo11n_320.onnx",
+    "input_size": 320,
+    "conf_thr": 0.35,
+    "every_n": 3
+  },
+  "door": {
+    "gap_p1": [
+      0.5747,
+      0.05
+    ],
+    "gap_p2": [
+      0.5608,
+      0.49
+    ],
+    "zone_width": 0.08,
+    "button_panel": [
+      0.8,
+      0.32,
+      0.97,
+      0.49
+    ],
+    "inside_point": [
+      0.4,
+      0.72
+    ]
+  }
+}
