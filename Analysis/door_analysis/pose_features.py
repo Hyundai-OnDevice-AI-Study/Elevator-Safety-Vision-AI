@@ -72,6 +72,7 @@ DEFAULT_RULES = {
     "torso_median_n": 31,     # 몸통 길이 = 최근 n 프레임(좌우 짝이 다 보인 프레임)의 중앙값
     "lean_base_still_s": 0.0, # >0: 엉덩이가 거의 안 움직이고 기울기가 일정한 채 이 시간이 지나면 그 자세를 평소 기울기로 다시 잡음 (0=끔)
     "still_speed": 0.1,       # 이보다 느리면 '가만히 있음' (몸통/초)
+    "rise_delta": 0.0,        # >0: 문쪽으로 숙였던 상체가 0.5초 사이 이만큼 펴지는 중이면(일어나는 동작) 끌림으로 보지 않음 (0=끔)
     "drag_speed_nogait": None, # 발이 안 보여 걷는지 모를 때 끌림 속도 기준 (None=drag_speed 와 같음)
 }
 
@@ -288,7 +289,7 @@ class PoseAnalyzer:
     def _assess(self, tid: int, st: TrackState) -> PersonAssessment:
         r = self.r
         dbg: Dict[str, float] = {}
-        flags = {k: False for k in ("walking", "bracing", "dragged", "collapse", "leaning_on_door")}
+        flags = {k: False for k in ("walking", "bracing", "dragged", "collapse", "leaning_on_door", "rising")}
         if not st.hist:
             return PersonAssessment(tid, 0, ["no_valid_pose"], flags, dbg)
         cur = st.hist[-1]
@@ -337,7 +338,14 @@ class PoseAnalyzer:
         tilted = cur_d is not None and abs(cur_d) >= r["lean_away"]
         braced_recently = st.tension_ts is not None and cur.ts - st.tension_ts <= r["brace_memory_s"]
         drag_thr = r["drag_speed"] if gait is not None or r["drag_speed_nogait"] is None else r["drag_speed_nogait"]
-        dragged_now = hip_v >= drag_thr and not walking and (tilted or braced_recently)
+        rising = False                                        # 문쪽으로 숙였다가 펴는 중 = 일어나는 동작
+        if r["rise_delta"] > 0 and cur_d is not None and cur_d < 0:
+            past = [m for m in st.hist if 0.4 <= cur.ts - m.ts <= 0.6 and m.lean is not None]
+            if past:
+                rising = cur_d - dlean(past[0]) >= r["rise_delta"]
+                dbg["rise"] = round(cur_d - dlean(past[0]), 3)
+        flags["rising"] = rising
+        dragged_now = hip_v >= drag_thr and not walking and not rising and (tilted or braced_recently)
         flags["dragged"] = self._vote(st, "dragged", dragged_now)
 
         # ---- 버티다 무너짐: 엉덩이가 발보다 문쪽으로 갑자기 쏠림
