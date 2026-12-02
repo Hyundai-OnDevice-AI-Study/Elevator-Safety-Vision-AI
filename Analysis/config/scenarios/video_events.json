@@ -23,5 +23,45 @@
   "scarf_entrap_001": [
     [0.0, "door", "open"], [0.8, "door", "closing"], [1.5, "door", "closed"], [2.5, "car", "moving"],
     [4.0, "beam", "top", 0.1], [7.0, "operator", "reset"]
+  ],
+  
+  "normal_crowd_001": [
+    [0.0, "door", "closed"], [0.0, "car", "moving"], [1.0, "car", "stopped"], [1.1, "door", "open"]
+  ],
+  "normal_crowd_002": [
+    [0.0, "door", "closed"], [0.4, "door", "open"]
+  ],
+  "normal_crowd_003": [
+    [0.0, "door", "closed"], [1.6, "door", "open"], [8.5, "door", "closing"], [9.6, "door", "closed"]
+  ],
+  "normal_fall_001": [
+    [0.0, "door", "open"], [6.3, "door", "closing"], [7.6, "door", "closed"]
+  ],
+  "normal_fall_002": [
+    [0.0, "door", "closed"], [4.6, "door", "open"]
+  ],
+  "normal_hand_001": [
+    [0.0, "door", "closed"], [0.0, "car", "moving"], [3.5, "car", "stopped"], [3.7, "door", "open"]
+  ],
+  "normal_hand_002": [
+    [0.0, "door", "closed"], [0.3, "door", "open"], [6.1, "door", "closing"], [7.6, "door", "closed"]
+  ],
+  "normal_hand_003": [
+    [0.0, "door", "open"], [6.2, "door", "closing"], [7.9, "door", "closed"]
+  ],
+  "normal_leash_001": [
+    [0.0, "door", "open"], [4.9, "door", "closing"], [6.8, "door", "closed"]
+  ],
+  "normal_ride_001": [
+    [0.0, "door", "closed"], [0.2, "door", "open"], [6.9, "door", "closing"], [7.9, "door", "closed"]
+  ],
+  "normal_ride_002": [
+    [0.0, "door", "closed"], [0.1, "door", "open"], [2.4, "door", "closing"], [3.4, "door", "closed"],
+    [4.9, "door", "open"], [7.2, "door", "closing"], [8.0, "door", "closed"]
+  ],
+  "normal_wheelchair_001": [
+    [0.0, "door", "closed"], [0.2, "door", "open"], [5.2, "door", "closing"], [6.2, "door", "closed"],
+    [7.9, "door", "open"]
   ]
+
 }
