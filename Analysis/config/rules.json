@@ -58,7 +58,7 @@
     "warning_pose_level": 3,
     "warn_on_leaning": true,
     "warn_on_pet_near_door": true,
-    "block_on_warning": [
+    "confirm_by": [
       "pose",
       "pet"
     ],

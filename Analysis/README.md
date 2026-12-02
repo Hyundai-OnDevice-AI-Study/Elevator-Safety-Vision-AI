@@ -67,22 +67,26 @@ python tools/evaluate.py --labels config/scenarios/labels.json --timeline   # �
 
 ## 안전 상태 머신 (`state.py`)
 
-| 상태 | 들어가는 조건 | 나가는 명령 (상태가 바뀔 때 한 번) | 빠져나감 |
-|---|---|---|---|
-| DOOR_OPEN | 문 open | 부저·경광등 off, (보류 중이면) 출발 보류 해제 | 문 closing/closed |
-| MONITORING | 문 닫힘, 근거 없음 | 부저·경광등 off | 근거 생기면 |
-| WARNING | 자세 흐트러짐(수준 3) · 문에 기댐 · 반려동물 문 앞 | 경광등 노랑, 부저 짧게, 음성 안내. 카가 서 있으면 출발 보류 (기댐만으로는 보류 안 함) | 근거 사라지고 1.5초 |
-| DANGER_PRE | **카가 서 있을 때** 빔 끊김 | **문 다시 열기**, 출발 보류, 부저 연속, 빨강, 음성, 비상 전송 | **문이 열릴 때까지 유지** |
-| DANGER_MOVING | **카가 움직일 때** 빔 끊김 (또는 DANGER_PRE 중 카가 움직임) | **비상정지**, 부저 연속, 빨강, 음성, 비상 전송 | **관리자 리셋까지 유지** (`state.danger_moving_reset`) → 리셋 시 `emergency_reset` |
-| FAULT | PoseFrame 이 `vision_timeout_s` 동안 없음 / status 오류 지속 / 장치 고장 이벤트 | 경광등 노랑 점멸, 음성, 고장 알림, 카가 서 있으면 출발 보류 | 원인 해소 |
+범위: 줄·끈이 문에 낀 채로 **카가 움직이는 상황**만 다룬다 (정지 상태의 출발 보류·문 재개방은 하지 않는다).
 
-우선순위 DANGER_MOVING > DANGER_PRE > FAULT > WARNING > MONITORING. `PoseAnalyzer` 결과는 순간 근거이고, 래치는 상태 머신이 맡는다.
+| 상태 | 들어가는 조건 | Pi 쪽 경보 (상태가 바뀔 때 한 번) | ESP32 로 보내는 st | 빠져나감 |
+|---|---|---|---|---|
+| DOOR_OPEN | 문 open | 부저·경광등 off | normal | 문 closing/closed |
+| MONITORING | 문 닫힘, 근거 없음 | 부저·경광등 off | normal | 근거 생기면 |
+| WARNING | 자세 흐트러짐(수준 3) · 문에 기댐 · 반려동물 문 앞 | 경광등 노랑, 부저 짧게, 음성 | normal | 근거 사라지고 1.5초 |
+| SLOW_OBSERVE | **이동 중** 빔만 끊김, 비전 정상 (의심) | 부저 연속, 빨강, 음성, 비상 전송 | **warning** (ESP32 감속) | 비전 근거가 나오면 DANGER_MOVING, 카가 서면 끝 |
+| DANGER_MOVING | **이동 중** 빔 끊김 + 비전 근거(`state.confirm_by`) (확정) | 부저 연속, 빨강, 음성, 비상 전송 | **danger** (ESP32 비상정지 → 출발층 복귀 → 문 열림) | **관리자 리셋까지 유지** (`state.danger_moving_reset`) |
+| FAULT | PoseFrame 이 `vision_timeout_s` 동안 없음 / status 오류 지속 / 장치 고장 이벤트 | 경광등 노랑 점멸, 음성, 고장 알림 | normal (ESP32 동작은 클라우드 연동 때 정함) | 원인 해소 |
+
+우선순위 DANGER_MOVING > SLOW_OBSERVE > FAULT > WARNING > MONITORING. `PoseAnalyzer` 결과는 순간 근거이고, 래치는 상태 머신이 맡는다.
+ESP32 로는 명령 대신 `sm.esp32_state`(normal / warning / danger) 하나만 보낸다 (`Control/PROTOCOL.md`).
+관리자 리셋(`DeviceEvent operator reset`)으로 DANGER_MOVING 이 풀리면 st 가 danger 에서 바뀌고, ESP32 는 이것을 비상정지 해제(emergency_reset)로 처리한다.
+ESP32 의 복귀 실패(`rescue: failed`)는 고장 알림(`notify fault`)을 낸다.
 
 **빔 판단** (`rules.json` 의 `beam`): 문이 `closed` 가 되고 `settle_s` 가 지난 뒤부터 본다. 그때 빔이 끊겨 있거나,
 그 뒤 `memory_s` 안에 한 번이라도 끊겼으면 끼임이다. 카가 움직이면 끈이 틈 안에서 위아래로 쓸리며 빔을 잠깐만 가리므로
 '끊김 지속 시간'이 아니라 '한 번이라도 끊김'을 본다. 문이 열려 있을 때의 끊김(사람이 지나감)은 무시한다.
 빔 이벤트는 `DeviceEvent(kind="beam", value="top_blocked" | "top_clear" | "bottom_blocked" | "bottom_clear")`, 디바운스는 센싱 쪽에서 한다.
 
-센싱·제어 팀과 주고받는 이벤트·명령 이름은 `common/door_common/messages.py` 의 `DeviceEvent`·`ActionCommand` 주석에 정리했다
-(`operator: reset`, `car: block_start/block_end/emergency_stop/emergency_reset`, `notify: emergency/fault` 등).
-명령은 상태가 바뀔 때 한 번만 나간다. ESP32 도 `emergency_stop` 을 래치해서 `emergency_reset` 전까지 이동 명령을 무시하는 것을 권장.
+이벤트·명령 이름은 `common/door_common/messages.py` 의 `DeviceEvent`·`ActionCommand` 주석에 정리했다.
+상태 머신의 `ActionCommand` 는 Pi 쪽 경보(`buzzer`·`beacon`·`voice`·`notify`)뿐이고, 상태가 바뀔 때 한 번만 나간다.

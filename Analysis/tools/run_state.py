@@ -102,7 +102,7 @@ def main():
     if rec:
         rec.close()
     peak = max((m.state for _, m in log if isinstance(m, StateChange)),
-               key=lambda s: ["DOOR_OPEN", "MONITORING", "WARNING", "FAULT", "DANGER_PRE", "DANGER_MOVING"].index(s),
+               key=lambda s: ["DOOR_OPEN", "MONITORING", "WARNING", "FAULT", "SLOW_OBSERVE", "DANGER_MOVING"].index(s),
                default=final)
     print(f"\n최종 상태 {final}, 가장 높은 상태 {peak}" + (f", 기대 {expected} → {'PASS' if peak == expected else 'FAIL'}"
                                                    if expected else ""))

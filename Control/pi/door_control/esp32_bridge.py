@@ -2,14 +2,14 @@
 
     bridge = Esp32Bridge(port="/dev/ttyUSB0")     # 또는 Esp32Bridge(fake=True)
     events = bridge.poll()                        # DeviceEvent 목록 → 상태 머신 handle()
-    bridge.send(action_command)                   # target 이 door/car 인 ActionCommand
+    bridge.set_state(sm.esp32_state)              # normal / warning / danger (상태 머신이 정함)
 
-poll() 을 20~50 ms 마다 부른다 (하트비트 송신·재전송·연결 감시가 여기서 돈다).
+poll() 을 20~50 ms 마다 부른다 (하트비트(상태) 송신·연결 감시가 여기서 돈다).
 
 손으로 시험하기:
     python -m door_control.esp32_bridge --fake
     python -m door_control.esp32_bridge --port /dev/ttyUSB0 [-v]
-명령: estop | reset | block | unblock | open | report | go <층>(가짜만) | quiet | help | q
+명령: normal | warning | danger | go <층>(가짜만) | quiet | help | q
 """
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ import threading
 import time
 from typing import List, Optional
 
-from door_common.messages import ActionCommand, DeviceEvent, now
+from door_common.messages import DeviceEvent, now
 
 from .esp32_link import Esp32Link
 from .fake_esp32 import FakeEsp32
@@ -121,13 +121,11 @@ class Esp32Bridge:
             self._write(ln)
         return events + evs
 
-    def send(self, cmd: ActionCommand) -> bool:
-        """ESP32 로 가는 명령이면 보내고 True. (buzzer 등 다른 target 이면 False)"""
-        line = self.link.send(cmd, now())
-        if line is None:
-            return False
-        self._write(line)
-        return True
+    def set_state(self, st: str) -> None:
+        """ESP32 로 보낼 상태 (normal / warning / danger). 바뀌면 바로 보내고, 이후 하트비트로 계속 보낸다."""
+        line = self.link.set_state(st, now())
+        if line:
+            self._write(line)
 
     def close(self) -> None:
         self._closed = True
@@ -135,13 +133,7 @@ class Esp32Bridge:
 
 
 # ---------------------------------------------------------------- 손으로 시험
-SHORT = {
-    "estop": ("car", "emergency_stop"), "reset": ("car", "emergency_reset"),
-    "block": ("car", "block_start"), "unblock": ("car", "block_end"),
-    "open": ("door", "open"), "report": ("esp32", "report"),
-}
-
-HELP = "명령: estop | reset | block | unblock | open | report | go <층>(가짜만) | quiet(하트비트 멈춤/재개) | q"
+HELP = "명령: normal | warning | danger | go <층>(가짜만) | quiet(하트비트 멈춤/재개) | q"
 
 
 def main(argv=None) -> int:
@@ -186,10 +178,9 @@ def main(argv=None) -> int:
                 continue
             if parts[0] in ("q", "quit", "exit"):
                 break
-            if parts[0] in SHORT:
-                tgt, act = SHORT[parts[0]]
-                br.send(ActionCommand(now(), tgt, act, {}))
-                print(f"[{now() - t0:7.2f}] send {tgt}/{act} seq={br.link.seq}")
+            if parts[0] in ("normal", "warning", "danger"):
+                br.set_state(parts[0])
+                print(f"[{now() - t0:7.2f}] st = {parts[0]}")
             elif parts[0] == "go" and len(parts) == 2 and a.fake:
                 br.io.press_go(int(parts[1]))
             elif parts[0] == "quiet":

@@ -1,5 +1,5 @@
 [
-  {"name": "cam03_leash_drag", "poses": "data/poses/cam03_leash_drag.jsonl", "vision_config": "../Vision/config/vision_cam03.json",
+  {"name": "cam03_leash_drag", "poses": "data/poses/cam03_leash_drag.jsonl", "vision_config": "../Vision/config/vision_cam03_leash_drag.json",
    "expected_max_level": 3, "event_start_s": 4.0,
    "device_events": [[0.0, "door", "open"], [0.8, "door", "closing"], [1.5, "door", "closed"], [2.0, "car", "moving"],
                      [4.5, "beam", "top_blocked"], [4.6, "beam", "top_clear"]],

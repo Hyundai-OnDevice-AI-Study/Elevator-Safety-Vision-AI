@@ -35,7 +35,7 @@
 | Control → Analysis | `PressureSample` | Pi (HX711) | 원시값(raw), 영점·스케일 보정한 값(grams) |
 | Control → Analysis | `DeviceEvent` | ESP32 → Pi 브리지 | 문 `open/closing/closed`, 카 `stopped/moving` |
 | Control → Analysis | `DeviceEvent` (`kind="fault"`) | Pi 또는 ESP32 | 센서·통신 이상 |
-| Analysis → Control | `ActionCommand` `target=door/car` | Pi 브리지 → ESP32 | 문 `open`, 카 `block_start`(출발 보류) / `emergency_stop` 등 |
+| Analysis → Control | `SafetyStateMachine.esp32_state` | Pi 브리지 → ESP32 | `{"hb":n,"st":"normal\|warning\|danger"}` (PROTOCOL.md 3장) |
 | Analysis → Control | `ActionCommand` `target=buzzer/beacon/voice` | Pi 에서 바로 실행 | `on/off`, `yellow/red`, 안내 문구 |
 
 ## 구성
