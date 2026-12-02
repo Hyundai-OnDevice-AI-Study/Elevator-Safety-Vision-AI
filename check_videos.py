@@ -52,11 +52,11 @@ def choose_config(stem: str) -> str:
     if stem.startswith("cam03"):
         return os.path.join(CFG, "vision_cam03_leash_drag.json")
     if stem == "leash_entrap_006":
-        return os.path.join(CFG, "vision_leash_entrap_006_up.json")
+        return os.path.join(CFG, "vision_leash_entrap_006.json")
     if stem.startswith("lift_"):
         return os.path.join(CFG, "vision_lift_a.json")
     if stem.startswith("normal_"):
-        return os.path.join(CFG, "vision_normal_a.json" if stem in NORMAL_A else "vision_normal_b.json")
+        return os.path.join(CFG, "vision_normal.json")
     return os.path.join(CFG, "vision.json")
 
 
