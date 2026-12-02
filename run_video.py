@@ -2,7 +2,7 @@
 
   python run_video.py Vision/videos/leash/leash_entrap_001.mp4          # 설정·가짜 이벤트 자동 선택
   python run_video.py Vision/videos/leash/cam03_leash_drag.mp4 --events cam03
-  python run_video.py <영상> --config Vision/config/vision_cam03.json --door open --car stopped --events none
+  python run_video.py <영상> --config Vision/config/vision_cam03_leash_drag.json --door open --car stopped --events none
   python run_video.py <영상> --events '[[0.6,"door","closing"],[1.25,"door","closed"],[4.0,"beam","top",0.2]]'
   python run_video.py <영상> --events my_events.json                    # [[초, kind, value], ...] 파일
   python run_video.py <영상> --save out/result.mp4          # 화면 없이 결과 영상만 저장
@@ -24,9 +24,9 @@
   --events none : 이벤트 없음 (--door/--car 시작 상태 + 키 입력만)
   --events JSON 문자열 / .json 파일 / labels.json 의 name(예: cam03)
   항목은 [초, kind, value]. 빔은 [초, "beam", "top"|"bottom", 지속초] 로 쓰면 지속초 뒤 *_clear 가 자동으로 붙는다.
-제어 명령에 장치가 따라 움직이는 것도 흉내 낸다 (--no-follow 로 끔): door open 명령 → --follow-s 뒤 문 open,
-car emergency_stop → 카 stopped.
---config 생략 시 Vision/config/vision_<영상이름>*.json (lift_* 는 vision_lift_a.json), 없으면 vision_cam03.json.
+ESP32 로 보내는 상태(st)에 장치가 따라 움직이는 것도 흉내 낸다 (--no-follow 로 끔):
+이동 중 st=danger → 카 stopped → 출발층 복귀(rescue start, moving, stopped, 문 open, rescue done). 문은 r(관리자 리셋)까지 열어 둠.
+--config 생략 시 Vision/config/vision_<영상이름>*.json (lift_* 는 vision_lift_a.json), 없으면 vision_cam03_leash_drag.json.
 카메라 구도가 다른 영상은 Vision/tools/draw_door_line.py 로 설정 파일을 먼저 만든다.
 """
 import argparse
@@ -44,6 +44,7 @@ for _d in ("common", "Vision", "Analysis"):
 import cv2  # noqa: E402
 
 from door_analysis.pipeline import AnalysisPipeline  # noqa: E402
+from door_analysis.state import ESP32_STATE  # noqa: E402
 from door_common import keypoints as K  # noqa: E402
 from door_common.door_geometry import DoorGeometry  # noqa: E402
 from door_common.messages import ActionCommand, DeviceEvent, Person, PoseFrame, StateChange, round_kpts  # noqa: E402
@@ -52,7 +53,8 @@ from door_vision.pose_estimator import PoseEstimator  # noqa: E402
 from door_vision.tracker import IouTracker  # noqa: E402
 
 STATE_COLORS = {"DOOR_OPEN": (170, 170, 170), "MONITORING": (80, 200, 80), "WARNING": (0, 200, 255),
-                "DANGER_PRE": (0, 0, 255), "DANGER_MOVING": (0, 0, 255), "FAULT": (255, 128, 0)}
+                "SLOW_OBSERVE": (0, 80, 255), "DANGER_MOVING": (0, 0, 255),
+                "FAULT": (255, 128, 0)}
 LABELS = os.path.join(ROOT, "Analysis", "config", "scenarios", "labels.json")
 VIDEO_EVENTS = os.path.join(ROOT, "Analysis", "config", "scenarios", "video_events.json")
 CFG_DIR = os.path.join(ROOT, "Vision", "config")
@@ -76,7 +78,7 @@ def auto_config(video: str) -> str:
         cands.append(os.path.join(CFG_DIR, "vision_lift_a.json"))
     if name.startswith("normal_"):
         return os.path.join(CFG_DIR, "vision_normal.json")
-    cands.append(os.path.join(CFG_DIR, "vision_cam03.json"))
+    cands.append(os.path.join(CFG_DIR, "vision_cam03_leash_drag.json"))
     return next(c for c in cands if os.path.exists(c))
 
 
@@ -125,8 +127,8 @@ def main():
     ap.add_argument("--car", default="stopped", choices=["stopped", "moving"], help="시작할 때 카 상태")
     ap.add_argument("--events", help='시각별 가짜 이벤트: JSON [[초, kind, value], ...] / .json 파일 / labels.json name / '
                                      'none. 생략하면 video_events.json 에서 영상 이름으로')
-    ap.add_argument("--no-follow", action="store_true", help="제어 명령(문 열기·비상정지)에 장치가 따라 움직이는 흉내 끄기")
-    ap.add_argument("--follow-s", type=float, default=0.8, help="door open 명령 뒤 문이 열릴 때까지 초")
+    ap.add_argument("--no-follow", action="store_true", help="ESP32 상태(st)에 장치가 따라 움직이는 흉내 끄기")
+    ap.add_argument("--follow-s", type=float, default=0.8, help="출발층 도착 뒤 문이 열릴 때까지 초")
     ap.add_argument("--realtime", action="store_true", help="처리가 느리면 프레임을 버림 (Pi 재현). 기본은 모든 프레임 처리")
     ap.add_argument("--width", type=int, default=1280, help="화면 폭")
     ap.add_argument("--save", help="화면 대신 결과 영상(mp4) 저장")
@@ -156,27 +158,32 @@ def main():
     actions = deque(maxlen=5)
     log_lines = []
 
+    esp_st = ["normal"]                                      # ESP32 로 보내는 st (normal|warning|danger)
+
     def feed(msgs, t):
         for m in msgs:
             if isinstance(m, StateChange):
                 line = f"{t:6.2f}s  {m.prev} -> {m.state}  ({m.reason})"
                 print(line)
                 log_lines.append(line)
+                st = ESP32_STATE.get(m.state, "normal")
+                if st != esp_st[0]:
+                    esp_st[0] = st
+                    actions.append(f"{t:5.2f}s esp32 st={st}")
+                    print(f"{'':10s}└ ESP32 st = {st}")
+                    if st == "danger" and dev["car"] == "moving" and not a.no_follow:   # 가짜 ESP32 의 반응
+                        follow = [[t + 0.05, "car", "stopped"], [t + 0.1, "rescue", "start"],
+                                  [t + 0.2, "car", "moving"], [t + 2.2, "car", "stopped"],
+                                  [t + 2.2 + a.follow_s, "door", "open"], [t + 2.3 + a.follow_s, "rescue", "done"]]
+                        for f in follow:
+                            events.append(f)
+                            timeline.append(f)
+                            print(f"{'':10s}  (가짜 ESP32: {f[0]:.2f}s 에 {f[1]} = {f[2]})")
+                        events.sort(key=lambda e: e[0])
             elif isinstance(m, ActionCommand):
                 extra = " ".join(f"{k}={v}" for k, v in m.params.items() if k != "text")
                 actions.append(f"{t:5.2f}s {m.target} {m.action} {extra}".rstrip())
                 print(f"{'':10s}└ {m.target} {m.action} {extra}")
-                if not a.no_follow:                           # 장치가 명령을 따르는 흉내
-                    follow = None
-                    if m.target == "door" and m.action == "open":
-                        follow = [t + a.follow_s, "door", "open"]
-                    elif m.target == "car" and m.action == "emergency_stop":
-                        follow = [t + 0.1, "car", "stopped"]
-                    if follow:
-                        events.append(follow)
-                        events.sort(key=lambda e: e[0])
-                        timeline.append(follow)
-                        print(f"{'':10s}  (가짜 장치: {follow[0]:.2f}s 에 {follow[1]} = {follow[2]})")
 
     def device(kind, value, t):
         if kind == "beam":

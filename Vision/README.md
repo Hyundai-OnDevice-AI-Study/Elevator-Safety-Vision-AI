@@ -20,7 +20,7 @@ door_vision/
   draw.py                디버그 화면
 config/
   vision.json            모델·영상·문틈 좌표 (경로는 Vision/ 기준)
-  vision_cam03.json      cam03 목줄 영상용
+  vision_cam03_leash_drag.json      cam03 목줄 영상용
 models/  videos/         ONNX 모델, 테스트 영상 (leash/, scarf/)
 tools/
   export_onnx.py         [PC] .pt → .onnx 변환
@@ -59,7 +59,7 @@ python tools/draw_door_line.py --video videos/sample.mp4          # 문틈 선 �
 python tools/benchmark.py --models models/yolo11n-pose_320.onnx models/yolo11n-pose_416.onnx \
                           --video videos/sample.mp4 --threads 2 3 4
 python -m door_vision.vision_process --source videos/sample.mp4 --show --print
-python -m door_vision.vision_process --config config/vision_cam03.json --show
+python -m door_vision.vision_process --config config/vision_cam03_leash_drag.json --show
 # 해석 팀에 넘길 녹화 파일
 python -m door_vision.vision_process --source videos/drag_01.mp4 --record ../Analysis/data/poses/drag_01.jsonl
 ```

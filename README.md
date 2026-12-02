@@ -45,7 +45,7 @@ python run_video.py Vision/videos/leash/leash_entrap_003.mp4 --save out/leash_00
 | 옵션 | 뜻 | 기본값 |
 |---|---|---|
 | `video` (첫 인자) | 테스트할 영상 | (필수) |
-| `--config` | 비전 설정: 모델, **문틈 좌표**(`door`) | `Vision/config/vision_cam03.json` |
+| `--config` | 비전 설정: 모델, **문틈 좌표**(`door`) | `Vision/config/vision_cam03_leash_drag.json` |
 | `--door`, `--car` | 시작할 때 문(`open/closing/closed`)·카(`stopped/moving`) 상태 | `closed`, `stopped` |
 | `--events` | 시각별 문·카 이벤트 `[[초, kind, value], ...]`, 또는 `Analysis/config/scenarios/labels.json` 의 name | 없음 |
 | `--realtime` | 처리가 느리면 프레임을 버림 (Pi 재현) | 끔 (모든 프레임을 영상 시간 기준으로 처리) |
@@ -68,7 +68,7 @@ python run_video.py Vision/videos/leash/leash_entrap_003.mp4 --save out/leash_00
 | `leash/leash_entrap_002`, `004`, `005`, `006_up`, `009`, `scarf/*` | 카메라 구도가 다름 → 설정 파일을 새로 만든다 (아래) |
 
 ```bash
-cp Vision/config/vision_cam03.json Vision/config/vision_leash004.json
+cp Vision/config/vision_cam03_leash_drag.json Vision/config/vision_leash004.json
 cd Vision && python tools/draw_door_line.py --video videos/leash/leash_entrap_004.mp4 --config config/vision_leash004.json && cd ..
 python run_video.py Vision/videos/leash/leash_entrap_004.mp4 --config Vision/config/vision_leash004.json
 ```

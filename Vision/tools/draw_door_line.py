@@ -1,7 +1,7 @@
 """영상 한 프레임에서 마우스로 문틈 선·버튼 패널·카 안쪽 점·다각형 영역을 찍어 vision*.json 의 "door" 에 저장.
 
   python tools/draw_door_line.py --video videos/sample.mp4 --config config/vision.json
-  python tools/draw_door_line.py --video videos/leash/cam03_leash_drag.mp4 --config config/vision_cam03.json --frame 30
+  python tools/draw_door_line.py --video videos/leash/cam03_leash_drag.mp4 --config config/vision_cam03_leash_drag.json --frame 30
 
 클릭 순서
   ① 문틈 위쪽 끝  ② 문틈 아래쪽 끝  ③ 버튼 패널 왼쪽 위  ④ 버튼 패널 오른쪽 아래  ⑤ 카 안쪽 아무 곳

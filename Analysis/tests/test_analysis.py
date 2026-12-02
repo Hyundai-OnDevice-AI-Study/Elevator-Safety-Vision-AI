@@ -89,7 +89,7 @@ def test_real_cam03_leash_drag():
     from door_common.transport import read_jsonl
     here = os.path.dirname(os.path.abspath(__file__))
     # 문틈 좌표는 비전 설정 파일에 있음 (카메라 설치 정보)
-    cfg = json.load(open(os.path.join(_ROOT, "Vision", "config", "vision_cam03.json"), encoding="utf-8"))
+    cfg = json.load(open(os.path.join(_ROOT, "Vision", "config", "vision_cam03_leash_drag.json"), encoding="utf-8"))
     frames = [f for f in read_jsonl(os.path.join(here, "data", "cam03_leash_drag.jsonl")) if isinstance(f, PoseFrame)]
     a = PoseAnalyzer(DoorGeometry.from_config(cfg))
     t0 = frames[0].ts

@@ -85,9 +85,10 @@ class PressureSample:
 @dataclass
 class DeviceEvent:
     ts: float
-    kind: str                         # "door" | "car" | "beam" | "fault" | "operator"
+    kind: str                         # "door" | "car" | "beam" | "rescue" | "fault" | "operator"
     value: str                        # door: open/closing/closed, car: stopped/moving,
                                       # beam: top_blocked/top_clear/bottom_blocked/bottom_clear (디바운스 후),
+                                      # rescue: start/done/failed (ESP32 출발층 복귀 진행),
                                       # fault: 원인 문자열 또는 "clear"(고장 해제), operator: "reset"(DANGER_MOVING 해제)
     type: str = "DeviceEvent"
     v: int = SCHEMA_VERSION
@@ -102,7 +103,7 @@ class DeviceEvent:
 class StateChange:
     ts: float
     prev: str
-    state: str                        # DOOR_OPEN | MONITORING | WARNING | DANGER_PRE | DANGER_MOVING | FAULT
+    state: str                        # DOOR_OPEN | MONITORING | WARNING | SLOW_OBSERVE | DANGER_MOVING | FAULT
     reason: str = ""
     evidence: Dict[str, Any] = field(default_factory=dict)
     type: str = "StateChange"
@@ -118,10 +119,8 @@ class StateChange:
 @dataclass
 class ActionCommand:
     ts: float
-    target: str                       # door | car | buzzer | beacon | voice | notify
-    action: str                       # door: open
-                                      # car: block_start(출발 보류) / block_end / emergency_stop / emergency_reset
-                                      # buzzer: on(params.pattern=short|continuous) / off
+    target: str                       # buzzer | beacon | voice | notify (Pi 쪽 경보. ESP32 로는 상태만 보냄)
+    action: str                       # buzzer: on(params.pattern=short|continuous) / off
                                       # beacon: yellow(params.pattern=blink 가능) / red / off
                                       # voice: say(params.text)   notify: emergency / fault (1차: 출력만)
     params: Dict[str, Any] = field(default_factory=dict)

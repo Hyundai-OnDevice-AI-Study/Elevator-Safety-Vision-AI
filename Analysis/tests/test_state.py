@@ -7,7 +7,7 @@ for _d in ("Analysis",):
     if os.path.join(_ROOT, _d) not in sys.path:
         sys.path.insert(0, os.path.join(_ROOT, _d))
 
-from door_analysis.state import (DANGER_MOVING, DANGER_PRE, DOOR_OPEN, FAULT, MONITORING,  # noqa: E402
+from door_analysis.state import (DANGER_MOVING, DOOR_OPEN, FAULT, MONITORING, SLOW_OBSERVE,  # noqa: E402
                                  WARNING, SafetyStateMachine)
 from door_common.messages import ActionCommand, DeviceEvent, StateChange  # noqa: E402
 
@@ -55,16 +55,16 @@ def test_door_cycle():
     assert states(s.dev("door", "open")) == [DOOR_OPEN]
 
 
-def test_pose_alone_warns_blocks_start_and_clears_after_hold():
-    s = Sim()
+def test_pose_alone_warns_and_clears_after_hold():
+    s = Sim(car="moving")
     s.pose(0, 0.5)
     out = s.pose(3)
-    assert states(out) == [WARNING]                    # 자세만으로는 위험이 아니라 경고
-    assert ("car", "block_start") in cmds(out) and ("beacon", "yellow") in cmds(out)
-    out = s.pose(0, 1.4)
+    assert states(out) == [WARNING] and s.sm.esp32_state == "normal"    # 비전만 → 경고 (ESP32 는 할 일 없음)
+    assert ("beacon", "yellow") in cmds(out)
+    s.pose(0, 1.4)
     assert s.sm.state == WARNING                       # 경고 유지 시간 1.5초
     out = s.pose(0, 0.3)
-    assert states(out) == [MONITORING] and ("car", "block_end") in cmds(out)
+    assert states(out) == [MONITORING]
 
 
 def test_pose_caution_alone_does_nothing():
@@ -73,37 +73,41 @@ def test_pose_caution_alone_does_nothing():
     assert s.sm.state == MONITORING
 
 
-def test_leaning_warns_without_blocking():
+def test_leaning_warns():
     s = Sim()
     out = s.pose(0, leaning=True)
     assert states(out) == [WARNING]
-    assert ("car", "block_start") not in cmds(out)
     say = [m.params["text"] for m in out if isinstance(m, ActionCommand) and m.target == "voice"]
     assert say and "기대" in say[0]
 
 
-def test_pet_near_door_warns_and_blocks():
+def test_pet_near_door_warns():
     s = Sim()
     out = s.pose(0, pet_near=True)
-    assert states(out) == [WARNING] and ("car", "block_start") in cmds(out)
+    assert states(out) == [WARNING]
 
 
-def test_beam_while_stopped_reopens_door_and_latches_until_open():
+def test_no_car_or_door_commands():
+    """ESP32 로는 상태만 보낸다. 상태 머신은 car/door 명령을 만들지 않는다."""
+    s = Sim(car="moving")
+    s.pose(3, 0.5)
+    s.beam("top", True)
+    s.dev("car", "stopped")
+    s.dev("door", "open")
+    s.dev("operator", "reset")
+    assert not [c for c in cmds(s.log) if c[0] in ("car", "door")]
+
+
+def test_beam_while_stopped_is_out_of_scope():
     s = Sim()
     s.pose(0, 0.5)
-    out = s.beam("top", True)
-    assert states(out) == [DANGER_PRE]
-    c = cmds(out)
-    assert ("door", "open") in c and ("car", "block_start") in c and ("notify", "emergency") in c
-    s.beam("top", False)
-    s.pose(0, 3.0)
-    assert s.sm.state == DANGER_PRE                    # 빔이 다시 이어져도 문이 열릴 때까지 유지
-    out = s.dev("door", "open")
-    assert states(out) == [DOOR_OPEN] and ("car", "block_end") in cmds(out)
+    s.beam("top", True)
+    s.pose(0, 0.5)
+    assert s.sm.state == MONITORING                    # 정지 상황은 다루지 않음
 
 
 def test_beam_ignored_while_door_open_and_before_settle():
-    s = Sim(door="open")
+    s = Sim(door="open", car="moving")
     s.pose(0)
     s.beam("top", True)                                # 문이 열려 있을 때는 사람이 지나가며 끊음
     s.pose(0, 0.5)
@@ -116,73 +120,86 @@ def test_beam_ignored_while_door_open_and_before_settle():
     assert s.sm.state == MONITORING
 
 
-def test_beam_already_blocked_when_door_closes_is_danger():
+def test_beam_blocked_at_close_then_car_moves():
     s = Sim(door="open")
     s.pose(0)
     s.beam("bottom", True)
     s.dev("door", "closed")                            # 끈이 빔 높이에 걸친 채로 문이 닫힘
     s.pose(0, 0.5)
-    assert s.sm.state == DANGER_PRE
-
-
-def test_short_beam_break_while_moving_is_danger_moving():
-    s = Sim(car="moving")
-    s.pose(0, 0.5)
-    out = s.beam("top", True) + s.beam("top", False)   # 움직이는 끈이 빔을 잠깐 지나감
-    assert states(out) == [DANGER_MOVING]
-    assert ("car", "emergency_stop") in cmds(out) and ("door", "open") not in cmds(out)
-
-
-def test_danger_pre_becomes_moving_if_car_moves():
-    s = Sim()
-    s.pose(0, 0.5)
-    s.beam("top", True)
+    assert s.sm.state == MONITORING                    # 아직 서 있음
     out = s.dev("car", "moving")
-    assert states(out) == [DANGER_MOVING] and ("car", "emergency_stop") in cmds(out)
-    out += s.dev("car", "stopped") + s.pose(0, 1.0)
-    assert ("car", "block_end") not in cmds(out)       # 비상정지 중에는 출발 보류를 풀지 않음
+    assert states(out) == [SLOW_OBSERVE]
 
 
-def test_danger_while_moving_needs_manual_reset():
+def test_beam_only_while_moving_slows_and_observes_until_car_stops():
+    s = Sim(car="moving")
+    s.pose(0, 0.5)
+    out = s.beam("top", True) + s.beam("top", False)   # 움직이는 끈이 빔을 잠깐 지나감, 비전은 정상
+    assert states(out) == [SLOW_OBSERVE] and s.sm.esp32_state == "warning"
+    assert ("notify", "emergency") in cmds(out)
+    s.pose(0, 3.0)
+    assert s.sm.state == SLOW_OBSERVE                  # 빔 기억이 지나도 카가 설 때까지 관찰
+    out = s.dev("car", "stopped")
+    assert states(out) == [MONITORING] and s.sm.esp32_state == "normal"
+
+
+def test_vision_while_slowing_escalates_to_danger():
     s = Sim(car="moving")
     s.pose(0, 0.5)
     s.beam("top", True)
-    s.beam("top", False)
-    s.dev("car", "stopped")
-    s.pose(0, 3.0)
-    s.dev("door", "open")
-    assert s.sm.state == DANGER_MOVING                 # 문이 열려도 관리자 리셋 전까지 유지
-    out = s.dev("operator", "reset")
-    assert ("car", "emergency_reset") in cmds(out) and states(out) == [DOOR_OPEN]
+    assert s.sm.state == SLOW_OBSERVE
+    out = s.pose(3)                                    # 관찰 중 몸이 끌려감
+    assert states(out) == [DANGER_MOVING] and s.sm.esp32_state == "danger"
 
 
-def test_danger_moving_reset_on_door_open_option():
-    s = Sim({"state": {"danger_moving_reset": "door_open"}}, car="moving")
-    s.pose(0, 0.5)
+def test_beam_with_vision_first_is_danger():
+    s = Sim(car="moving")
+    s.pose(3, 0.5)                                     # 비전이 먼저 흐트러짐을 봄 (WARNING)
+    out = s.beam("bottom", True)
+    assert states(out) == [DANGER_MOVING]
+
+
+def test_danger_held_until_operator_reset():
+    s = Sim(car="moving")
+    s.pose(3, 0.5)
     s.beam("top", True)
     s.beam("top", False)
+    # ESP32: 비상정지 → 출발층 복귀 → 문 열림
+    for kind, value in (("car", "stopped"), ("rescue", "start"), ("car", "moving"), ("car", "stopped"),
+                        ("door", "open"), ("rescue", "done")):
+        s.dev(kind, value)
+    s.pose(0, 3.0)
+    assert s.sm.state == DANGER_MOVING and s.sm.esp32_state == "danger"
+    out = s.dev("operator", "reset")                   # 관리자 초기화 → ESP32 에는 danger 가 풀린 것으로 전달
+    assert states(out) == [DOOR_OPEN] and s.sm.esp32_state == "normal"
+
+
+def test_danger_reset_on_door_open_option():
+    s = Sim({"state": {"danger_moving_reset": "door_open"}}, car="moving")
+    s.pose(3, 0.5)
+    s.beam("top", True)
     s.dev("car", "stopped")
     out = s.dev("door", "open")
-    assert states(out) == [DOOR_OPEN] and ("car", "emergency_reset") in cmds(out)
+    assert states(out) == [DOOR_OPEN]
 
 
-def test_reset_while_beam_still_blocked_goes_back_to_danger_pre():
+def test_rescue_failure_is_notified():
     s = Sim(car="moving")
-    s.pose(0, 0.5)
-    s.beam("bottom", True)
+    s.pose(3, 0.5)
+    s.beam("top", True)
     s.dev("car", "stopped")
-    out = s.dev("operator", "reset")                   # 끈이 아직 끼어 있음
-    out += s.pose(0)
-    assert s.sm.state == DANGER_PRE and ("door", "open") in cmds(out)
+    out = s.dev("rescue", "failed")
+    assert ("notify", "fault") in cmds(out) and s.sm.state == DANGER_MOVING
 
 
 def test_vision_timeout_is_fault_and_recovers():
     sm = SafetyStateMachine({}, door="closed", car="stopped", start_ts=0.0)
     sm.on_pose(0.1, 0, [])
     out = sm.tick(1.5)                                  # 1.4초 동안 PoseFrame 없음
-    assert states(out) == [FAULT] and ("car", "block_start") in cmds(out) and ("notify", "fault") in cmds(out)
+    assert states(out) == [FAULT] and ("notify", "fault") in cmds(out)
+    assert sm.esp32_state == "normal"                   # 고장 시 ESP32 동작은 나중에 정함
     out = sm.on_pose(1.6, 0, [])
-    assert states(out) == [MONITORING] and ("car", "block_end") in cmds(out)
+    assert states(out) == [MONITORING]
 
 
 def test_vision_error_status_is_fault():
@@ -193,12 +210,10 @@ def test_vision_error_status_is_fault():
 
 
 def test_danger_overrides_fault():
-    s = Sim()
-    s.pose(0, 0.5)
+    s = Sim(car="moving")
+    s.pose(3, 0.5)
     s.dev("fault", "door_sensor")
-    assert s.sm.state == FAULT
-    assert states(s.beam("top", True)) == [DANGER_PRE]
-    s.dev("fault", "clear")
+    assert states(s.beam("top", True)) == [DANGER_MOVING]
 
 
 def test_commands_only_on_transition():
@@ -209,14 +224,14 @@ def test_commands_only_on_transition():
 
 
 def test_pipeline_resets_pose_on_door_open_and_runs_cam03():
-    """해석 + 상태 머신: cam03 재생 + 이동 중 빔 끊김 → DANGER_MOVING."""
+    """해석 + 상태 머신: cam03 재생. 이동 중 빔 끊김 → 감속·관찰, 몸이 끌려가면(비전) → 위험."""
     import json
     sys.path.insert(0, os.path.join(_ROOT, "Analysis", "tools"))
     from run_state import run
     from door_common.door_geometry import DoorGeometry
     from door_common.messages import PoseFrame
     from door_common.transport import read_jsonl
-    cfg = json.load(open(os.path.join(_ROOT, "Vision", "config", "vision_cam03.json"), encoding="utf-8"))
+    cfg = json.load(open(os.path.join(_ROOT, "Vision", "config", "vision_cam03_leash_drag.json"), encoding="utf-8"))
     rules = json.load(open(os.path.join(_ROOT, "Analysis", "config", "rules.json"), encoding="utf-8"))
     frames = [f for f in read_jsonl(os.path.join(_ROOT, "Analysis", "tests", "data", "cam03_leash_drag.jsonl"))
               if isinstance(f, PoseFrame)]
@@ -225,5 +240,6 @@ def test_pipeline_resets_pose_on_door_open_and_runs_cam03():
     final, log = run(frames, DoorGeometry.from_config(cfg), rules, events, quiet=True)
     seq = [(round(t, 2), m.state) for t, m in log if isinstance(m, StateChange)]
     assert seq[0][1] == MONITORING
-    assert next(t for t, s in seq if s == DANGER_MOVING) <= 5.85
+    assert next(t for t, s in seq if s == SLOW_OBSERVE) <= 5.85
+    assert next(t for t, s in seq if s == DANGER_MOVING) <= 6.3
     assert final == DANGER_MOVING
