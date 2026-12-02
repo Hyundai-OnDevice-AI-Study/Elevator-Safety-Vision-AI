@@ -62,6 +62,9 @@
   "normal_wheelchair_001": [
     [0.0, "door", "closed"], [0.2, "door", "open"], [5.2, "door", "closing"], [6.2, "door", "closed"],
     [7.9, "door", "open"]
+  ],
+  "normal_bike_001": [
+    [0.0, "door", "closed"], [0.1, "door", "open"], [6.1, "door", "closing"], [7.6, "door", "closed"], 
+    [8.0, "car", "moving"], [11.5, "car", "stopped"], [11.8, "door", "open"]
   ]
-
 }
