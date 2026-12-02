@@ -74,6 +74,8 @@ def auto_config(video: str) -> str:
     cands += sorted(os.path.join(CFG_DIR, f) for f in os.listdir(CFG_DIR) if f.startswith(f"vision_{name}_"))
     if name.startswith("lift_"):
         cands.append(os.path.join(CFG_DIR, "vision_lift_a.json"))
+    if name.startswith("normal_"):
+        return os.path.join(CFG_DIR, "vision_normal.json")
     cands.append(os.path.join(CFG_DIR, "vision_cam03.json"))
     return next(c for c in cands if os.path.exists(c))
 

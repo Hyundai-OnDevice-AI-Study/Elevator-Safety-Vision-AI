@@ -70,6 +70,9 @@ DEFAULT_RULES = {
     "stab_min_on_s": [0.0, 0.2, 0.2, 0.0],   # 수준 0~3: 이만큼 계속돼야 켜짐. DANGER 는 투표가 이미 걸러서 0
     "stab_hold_s": [0.0, 1.0, 1.5, 2.0],     # 수준 0~3: 켜진 뒤 raw 가 내려가도 이만큼 유지
     "torso_median_n": 31,     # 몸통 길이 = 최근 n 프레임(좌우 짝이 다 보인 프레임)의 중앙값
+    "lean_base_still_s": 0.0, # >0: 엉덩이가 거의 안 움직이고 기울기가 일정한 채 이 시간이 지나면 그 자세를 평소 기울기로 다시 잡음 (0=끔)
+    "still_speed": 0.1,       # 이보다 느리면 '가만히 있음' (몸통/초)
+    "drag_speed_nogait": None, # 발이 안 보여 걷는지 모를 때 끌림 속도 기준 (None=drag_speed 와 같음)
 }
 
 
@@ -177,6 +180,7 @@ class TrackState:
     tension_ts: Optional[float] = None      # 마지막으로 '버팀'이었던 시각
     lean_base: Optional[float] = None       # 이 사람의 평소 기울기 (기준)
     lean_base_ts: Optional[float] = None
+    still_since: Optional[float] = None     # 가만히 있기 시작한 시각
 
 
 @dataclass
@@ -304,6 +308,16 @@ class PoseAnalyzer:
 
         # ---- 기울기 변화 = 지금 기울기 - 평소 기울기 (+: 문 반대쪽)
         self._update_lean_base(st, cur)
+        if r["lean_base_still_s"] > 0:                       # 가만히 같은 자세로 있으면 그게 평소 자세
+            still = abs(hip_v) < r["still_speed"] and cur.lean is not None
+            st.still_since = (st.still_since if st.still_since is not None else cur.ts) if still else None
+            if st.still_since is not None and cur.ts - st.still_since >= r["lean_base_still_s"]:
+                leans = [m.lean for m in self._recent(st, r["lean_base_still_s"]) if m.lean is not None]
+                if leans and max(leans) - min(leans) < r["lean_away"] * 0.5:
+                    if st.lean_base is not None and abs(st.lean_base - float(np.median(leans))) >= r["lean_away"]:
+                        st.tension_ts = None                 # 그동안의 '버팀'은 평소 자세를 잘못 잡아서 생긴 것
+                        st.votes.pop("bracing", None)
+                    st.lean_base = float(np.median(leans))
         base = st.lean_base if st.lean_base is not None else 0.0
         dlean = (lambda m: None if m.lean is None else m.lean - base)
         cur_d = dlean(cur)
@@ -322,7 +336,8 @@ class PoseAnalyzer:
         # 똑바로 선 채 몸 전체가 움직이면(걸어서 다가감, 카메라 흔들림) 외력으로 보지 않는다.
         tilted = cur_d is not None and abs(cur_d) >= r["lean_away"]
         braced_recently = st.tension_ts is not None and cur.ts - st.tension_ts <= r["brace_memory_s"]
-        dragged_now = hip_v >= r["drag_speed"] and not walking and (tilted or braced_recently)
+        drag_thr = r["drag_speed"] if gait is not None or r["drag_speed_nogait"] is None else r["drag_speed_nogait"]
+        dragged_now = hip_v >= drag_thr and not walking and (tilted or braced_recently)
         flags["dragged"] = self._vote(st, "dragged", dragged_now)
 
         # ---- 버티다 무너짐: 엉덩이가 발보다 문쪽으로 갑자기 쏠림
