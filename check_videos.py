@@ -52,11 +52,11 @@ EVENTS = os.path.join(ROOT, "Analysis", "config", "scenarios", "video_events.jso
 
 def choose_config(stem: str) -> str:
     """영상 이름으로 설정 파일 고르기. 새 카메라 영상이 생기면 여기에 한 줄 추가."""
-    if stem.startswith("normal_"):                         # 정상 영상은 모두 같은 설정
-        return os.path.join(CFG, "vision_normal.json")
     own = os.path.join(CFG, f"vision_{stem}.json")
-    if os.path.exists(own):
+    if os.path.exists(own):                                # 영상 전용 설정이 있으면 먼저 (새로 찍은 영상 등)
         return own
+    if stem.startswith("normal_"):                         # 나머지 정상 영상은 모두 같은 설정 (CAM_03)
+        return os.path.join(CFG, "vision_normal.json")
     if stem.startswith("cam03"):
         return os.path.join(CFG, "vision_cam03_leash_drag.json")
     if stem == "leash_entrap_006":

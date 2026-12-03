@@ -84,9 +84,12 @@ DEFAULT_RULES = {
     "lean_base_still_s": 0.0,  # >0: 엉덩이가 거의 안 움직이고 기울기가 일정한 채 이 시간이 지나면 그 자세를 평소 기울기로 다시 잡음 (0=끔)
     "still_speed": 0.1,  # 이보다 느리면 '가만히 있음' (몸통/초)
     "rise_delta": 0.0,  # >0: 문쪽으로 숙였던 상체가 0.5초 사이 이만큼 펴지는 중이면(일어나는 동작) 끌림으로 보지 않음 (0=끔)
+    "rise_bent_lean": 0.0, # >0: 0.5초 전 상체가 문쪽으로 이만큼 이상 숙여져 있었으면 '일어서는 중'으로 보고 끌림 판정 제외 (웅크린 채 처음 잡힌 사람 대응). 0=끔
     "drag_speed_nogait": None,  # 발이 안 보여 걷는지 모를 때 끌림 속도 기준 (None=drag_speed 와 같음)
     "yank_lean": 0.12,  # 0.3초 사이 상체가 문 반대쪽으로 이만큼 젖혀지고
     "yank_reach": 1.1,  # 손목이 어깨보다 이만큼(몸통 단위) 문쪽에 있으면 '확 당김' (3단계)
+    "spread_ratio": 2.5,  # >0: 두 손목이 어깨 높이에서 몸통의 이 배수 이상 벌어지면 '양팔 벌림'(회전·춤) (0=끔)
+    "spread_window_s": 1.5,  # 최근 이 시간 안에 양팔 벌림이 있었으면 수준을 최대 CAUTION(2)으로 제한
 }
 
 
@@ -149,6 +152,9 @@ class Measure:
     gait_sig: Optional[float] = (
         None  # (왼 발목 - 오른 발목) 의 문 방향 성분 / 몸통. 걸으면 +/- 로 번갈아 바뀜
     )
+    wrist_span: Optional[float] = (
+        None  # 두 손목 가로 간격 / 몸통 (두 손목이 어깨 높이 근처일 때만)
+    )
 
 
 def measure(
@@ -200,7 +206,16 @@ def measure(
     both = la is not None and ra is not None
     d_ank = door.signed_distance((la + ra) / 2) / torso if both else None
     gait_sig = float(np.dot(la - ra, door.normal)) / torso if both else None
-    return Measure(ts, torso, d_hip, d_sh, wrists, lean, d_ank, gait_sig)
+    lw, rw = _pt(kp, K.L_WRIST, conf), _pt(kp, K.R_WRIST, conf)
+    wrist_span = None
+    if (
+        lw is not None
+        and rw is not None
+        and abs(lw[1] - sh[1]) / torso <= 0.6
+        and abs(rw[1] - sh[1]) / torso <= 0.6
+    ):
+        wrist_span = float(abs(lw[0] - rw[0]) / torso)
+    return Measure(ts, torso, d_hip, d_sh, wrists, lean, d_ank, gait_sig, wrist_span)
 
 
 # --------------------------------------------------------------- 사람별 상태
@@ -276,6 +291,17 @@ class PoseAnalyzer:
                 while st.hist and pf.ts - st.hist[0].ts > self.r["window_s"]:
                     st.hist.popleft()
             pa = self._assess(p.track_id, st)
+            # 양팔을 옆으로 크게 벌린 동작(회전·춤)은 끌림과 자세가 비슷해도 최대 CAUTION
+            if (
+                self.r["spread_ratio"] > 0
+                and pa.level >= 3
+                and any(
+                    m.wrist_span is not None and m.wrist_span >= self.r["spread_ratio"]
+                    for m in self._recent(st, self.r["spread_window_s"])
+                )
+            ):
+                pa.level = 2
+                pa.reasons.append("arms_spread")
             pa.raw_level = pa.level
             if self.r["stabilize"]:
                 if st.stab is None:
@@ -433,14 +459,28 @@ class PoseAnalyzer:
             else r["drag_speed_nogait"]
         )
         rising = False  # 문쪽으로 숙였다가 펴는 중 = 일어나는 동작
-        if r["rise_delta"] > 0 and cur_d is not None and cur_d < 0:
-            past = [
-                m for m in st.hist if 0.4 <= cur.ts - m.ts <= 0.6 and m.lean is not None
-            ]
+        if r["rise_delta"] > 0 and cur.lean is not None:
+            hist = [m for m in st.hist if m.lean is not None]
+            past = [m for m in hist if 0.4 <= cur.ts - m.ts <= 0.6]
+            if not past and r["rise_bent_lean"] > 0:
+                # 막 잡힌 사람(웅크렸다 일어서며 처음 검출 등)은 가장 오래된 기록으로
+                past = [m for m in hist if cur.ts - m.ts >= 0.15][:1]
             if past:
-                rising = cur_d - dlean(past[0]) >= r["rise_delta"]
-                dbg["rise"] = round(cur_d - dlean(past[0]), 3)
+                d_raw = cur.lean - past[0].lean
+                bent = dlean(past[0]) < 0 or (
+                    r["rise_bent_lean"] > 0 and past[0].lean <= -r["rise_bent_lean"]
+                )
+                rising = (
+                    bent
+                    and (cur_d is None or cur_d < 0 or r["rise_bent_lean"] > 0)
+                    and d_raw >= r["rise_delta"]
+                )
+                dbg["rise"] = round(d_raw, 3)
         flags["rising"] = rising
+        if rising and r["rise_bent_lean"] > 0:
+            # 숙인 자세는 평소 자세가 아님 → 일어선 뒤 다시 잡고, 그사이 '버팀'도 지움
+            st.lean_base, st.tension_ts = None, None
+            st.votes.pop("bracing", None)
         dragged_now = (
             hip_v >= drag_thr
             and not walking
