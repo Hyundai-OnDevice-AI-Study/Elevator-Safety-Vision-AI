@@ -27,6 +27,7 @@ PoseFrame(키포인트)을 시간 순서로 받아 사람마다 수준을 낸다
     똑바로 선 사람도 문틈 기준으로 0.25 정도 기울어 보이기 때문이다 (cam03 실측).
     기준 기울기는 사람마다 따로, 크게 벗어나지 않은 프레임으로만 천천히 따라간다.
 """
+
 from __future__ import annotations
 
 from collections import deque
@@ -44,36 +45,48 @@ from .stabilizer import Stabilizer
 LEVEL_NAMES = {0: "NORMAL", 1: "OBSERVE", 2: "CAUTION", 3: "DANGER"}
 
 DEFAULT_RULES = {
-    "kp_conf": 0.35,          # 이보다 신뢰도가 낮은 키포인트는 없는 것으로 본다
-    "window_s": 1.5,          # 판단에 쓰는 최근 시간 창
-    "vel_window_s": 0.5,      # 속도 계산 구간
-    "lean_away": 0.10,        # 기준 기울기에서 이만큼(sin) 벗어나면 '기울어짐'. 문 반대쪽으로 유지되면 '버팀'
-    "lean_base_tau_s": 3.0,   # 기준 기울기가 평소 자세를 따라가는 시간 상수 (lean_away 절반 이내로 벗어난 프레임만 반영)
-    "brace_s": 0.4,           # 버팀 자세 최소 지속 시간
-    "drag_speed": 0.3,        # 엉덩이가 문쪽으로 움직이는 속도 / (몸통/초)
-    "brace_memory_s": 1.0,    # 최근 이 시간 안에 버팀이 있었으면 '기울어짐'으로 본다
-    "gait_s": 1.5,            # 걷기 판정 창
-    "gait_amp": 0.05,         # 문 방향 발목 간격이 평균에서 이만큼(몸통 단위) 벗어나야 '한 발 내딛음'으로 셈
-    "gait_rate_max": 1.0,     # 초당 걸음 수가 이보다 많으면 '걷는 중'. 발이 안 보이면 '모름'(걷지 않는 것으로 봄)
-    "collapse_recent_s": 1.0, # 최근 이 시간 안에 버팀이 있었고
-    "collapse_jump": 0.30,    # 엉덩이가 발보다 문쪽으로 이만큼 갑자기 쏠리면 → 무너짐
-    "collapse_vote_k": 2,     # 무너짐은 짧은 사건 → n 프레임 중 2번이면 인정
-    "back_lean_dist": 0.25,   # 어깨 중점이 문틈에서 이 안이면 '등을 기댐' 후보
+    "kp_conf": 0.35,  # 이보다 신뢰도가 낮은 키포인트는 없는 것으로 본다
+    "window_s": 1.5,  # 판단에 쓰는 최근 시간 창
+    "vel_window_s": 0.5,  # 속도 계산 구간
+    "lean_away": 0.10,  # 기준 기울기에서 이만큼(sin) 벗어나면 '기울어짐'. 문 반대쪽으로 유지되면 '버팀'
+    "lean_base_tau_s": 3.0,  # 기준 기울기가 평소 자세를 따라가는 시간 상수 (lean_away 절반 이내로 벗어난 프레임만 반영)
+    "brace_s": 0.4,  # 버팀 자세 최소 지속 시간
+    "drag_speed": 0.3,  # 엉덩이가 문쪽으로 움직이는 속도 / (몸통/초)
+    "brace_memory_s": 1.0,  # 최근 이 시간 안에 버팀이 있었으면 '기울어짐'으로 본다
+    "gait_s": 1.5,  # 걷기 판정 창
+    "gait_amp": 0.05,  # 문 방향 발목 간격이 평균에서 이만큼(몸통 단위) 벗어나야 '한 발 내딛음'으로 셈
+    "gait_rate_max": 1.0,  # 초당 걸음 수가 이보다 많으면 '걷는 중'. 발이 안 보이면 '모름'(걷지 않는 것으로 봄)
+    "collapse_recent_s": 1.0,  # 최근 이 시간 안에 버팀이 있었고
+    "collapse_jump": 0.30,  # 엉덩이가 발보다 문쪽으로 이만큼 갑자기 쏠리면 → 무너짐
+    "collapse_vote_k": 2,  # 무너짐은 짧은 사건 → n 프레임 중 2번이면 인정
+    "back_lean_dist": 0.25,  # 어깨 중점이 문틈에서 이 안이면 '등을 기댐' 후보
     "vote_k": 3,
     "vote_n": 5,
     "track_timeout_s": 1.0,
-    "smooth": True,           # One Euro 필터로 키포인트 떨림 제거
+    "smooth": True,  # One Euro 필터로 키포인트 떨림 제거
     "smooth_min_cutoff": 1.5,
     "smooth_beta": 5.0,
     "smooth_max_gap_s": 0.3,  # 관절이 이보다 오래 안 보였다 나타나면 그 관절 필터를 새로 시작
-    "stabilize": True,        # 수준 안정화. level = 안정 수준, raw_level = 순간 수준
-    "stab_min_on_s": [0.0, 0.2, 0.2, 0.0],   # 수준 0~3: 이만큼 계속돼야 켜짐. DANGER 는 투표가 이미 걸러서 0
-    "stab_hold_s": [0.0, 1.0, 1.5, 2.0],     # 수준 0~3: 켜진 뒤 raw 가 내려가도 이만큼 유지
-    "torso_median_n": 31,     # 몸통 길이 = 최근 n 프레임(좌우 짝이 다 보인 프레임)의 중앙값
-    "lean_base_still_s": 0.0, # >0: 엉덩이가 거의 안 움직이고 기울기가 일정한 채 이 시간이 지나면 그 자세를 평소 기울기로 다시 잡음 (0=끔)
-    "still_speed": 0.1,       # 이보다 느리면 '가만히 있음' (몸통/초)
-    "rise_delta": 0.0,        # >0: 문쪽으로 숙였던 상체가 0.5초 사이 이만큼 펴지는 중이면(일어나는 동작) 끌림으로 보지 않음 (0=끔)
-    "drag_speed_nogait": None, # 발이 안 보여 걷는지 모를 때 끌림 속도 기준 (None=drag_speed 와 같음)
+    "stabilize": True,  # 수준 안정화. level = 안정 수준, raw_level = 순간 수준
+    "stab_min_on_s": [
+        0.0,
+        0.2,
+        0.2,
+        0.0,
+    ],  # 수준 0~3: 이만큼 계속돼야 켜짐. DANGER 는 투표가 이미 걸러서 0
+    "stab_hold_s": [
+        0.0,
+        1.0,
+        1.5,
+        2.0,
+    ],  # 수준 0~3: 켜진 뒤 raw 가 내려가도 이만큼 유지
+    "torso_median_n": 31,  # 몸통 길이 = 최근 n 프레임(좌우 짝이 다 보인 프레임)의 중앙값
+    "lean_base_still_s": 0.0,  # >0: 엉덩이가 거의 안 움직이고 기울기가 일정한 채 이 시간이 지나면 그 자세를 평소 기울기로 다시 잡음 (0=끔)
+    "still_speed": 0.1,  # 이보다 느리면 '가만히 있음' (몸통/초)
+    "rise_delta": 0.0,  # >0: 문쪽으로 숙였던 상체가 0.5초 사이 이만큼 펴지는 중이면(일어나는 동작) 끌림으로 보지 않음 (0=끔)
+    "drag_speed_nogait": None,  # 발이 안 보여 걷는지 모를 때 끌림 속도 기준 (None=drag_speed 와 같음)
+    "yank_lean": 0.12,  # 0.3초 사이 상체가 문 반대쪽으로 이만큼 젖혀지고
+    "yank_reach": 1.1,  # 손목이 어깨보다 이만큼(몸통 단위) 문쪽에 있으면 '확 당김' (3단계)
 }
 
 
@@ -96,7 +109,9 @@ def slope(ts: np.ndarray, vs: np.ndarray) -> float:
     return float(np.dot(t, vs - vs.mean()) / (np.dot(t, t) + 1e-12))
 
 
-def gait_rate(samples: List[Tuple[float, Optional[float]]], amp: float) -> Optional[float]:
+def gait_rate(
+    samples: List[Tuple[float, Optional[float]]], amp: float
+) -> Optional[float]:
     """초당 걸음 수. samples: [(ts, gait_sig)]. 보이는 점이 4개 미만이면 None(모름).
 
     평균을 뺀 신호가 +amp 위와 -amp 아래를 오갈 때마다 1번 뒤집힘으로 세고, 뒤집힘 2번 = 1걸음.
@@ -123,29 +138,38 @@ def gait_rate(samples: List[Tuple[float, Optional[float]]], amp: float) -> Optio
 @dataclass
 class Measure:
     ts: float
-    torso: float                         # 몸통 길이 (정규화 좌표)
-    d_hip: Optional[float]               # 엉덩이 중점 → 문틈 거리 / 몸통 (+: 카 안쪽)
-    d_sh: Optional[float]                # 어깨 중점
-    wrists: Dict[str, float]             # arm → 손목의 문틈 거리 / 몸통
-    lean: Optional[float]                # 상체 기울기 sin. +: 문 반대쪽(카 안쪽)으로 기욺
-    d_ank: Optional[float] = None        # 두 발목 중점 → 문틈 거리 / 몸통 (두 발목 다 보일 때만)
-    gait_sig: Optional[float] = None     # (왼 발목 - 오른 발목) 의 문 방향 성분 / 몸통. 걸으면 +/- 로 번갈아 바뀜
+    torso: float  # 몸통 길이 (정규화 좌표)
+    d_hip: Optional[float]  # 엉덩이 중점 → 문틈 거리 / 몸통 (+: 카 안쪽)
+    d_sh: Optional[float]  # 어깨 중점
+    wrists: Dict[str, float]  # arm → 손목의 문틈 거리 / 몸통
+    lean: Optional[float]  # 상체 기울기 sin. +: 문 반대쪽(카 안쪽)으로 기욺
+    d_ank: Optional[float] = (
+        None  # 두 발목 중점 → 문틈 거리 / 몸통 (두 발목 다 보일 때만)
+    )
+    gait_sig: Optional[float] = (
+        None  # (왼 발목 - 오른 발목) 의 문 방향 성분 / 몸통. 걸으면 +/- 로 번갈아 바뀜
+    )
 
 
-def measure(kp: np.ndarray, ts: float, door: DoorGeometry, conf: float,
-            torso_hist: Optional[Deque[float]] = None) -> Optional[Measure]:
+def measure(
+    kp: np.ndarray,
+    ts: float,
+    door: DoorGeometry,
+    conf: float,
+    torso_hist: Optional[Deque[float]] = None,
+) -> Optional[Measure]:
     """한 프레임의 측정값.
 
-      - 몸통 길이는 최근 값들의 중앙값(torso_hist). 숙이거나 무릎을 꿇어 한 프레임의 몸통이
-        짧아 보여도 정규화 기준이 흔들리지 않는다.
-      - 엉덩이·어깨 위치와 상체 기울기는 좌우 짝이 모두 보일 때만 계산한다. 한쪽만 보일 때
-        그 점을 중점 대신 쓰면 중점이 한쪽으로 쏠려 가짜 '버팀'이나 가짜 '이동'이 생긴다.
+    - 몸통 길이는 최근 값들의 중앙값(torso_hist). 숙이거나 무릎을 꿇어 한 프레임의 몸통이
+      짧아 보여도 정규화 기준이 흔들리지 않는다.
+    - 엉덩이·어깨 위치와 상체 기울기는 좌우 짝이 모두 보일 때만 계산한다. 한쪽만 보일 때
+      그 점을 중점 대신 쓰면 중점이 한쪽으로 쏠려 가짜 '버팀'이나 가짜 '이동'이 생긴다.
     """
     ls, rs = _pt(kp, K.L_SHOULDER, conf), _pt(kp, K.R_SHOULDER, conf)
     lh, rh = _pt(kp, K.L_HIP, conf), _pt(kp, K.R_HIP, conf)
     sh, hip = _mid(ls, rs), _mid(lh, rh)
     if sh is None or hip is None:
-        return None                     # 몸통이 안 보이면 이 프레임은 판단하지 않는다
+        return None  # 몸통이 안 보이면 이 프레임은 판단하지 않는다
     full = ls is not None and rs is not None and lh is not None and rh is not None
     torso_now = float(np.linalg.norm(sh - hip))
     if torso_hist is not None and full and torso_now >= 1e-3:
@@ -159,9 +183,19 @@ def measure(kp: np.ndarray, ts: float, door: DoorGeometry, conf: float,
         if w is not None:
             wrists[name] = door.signed_distance(w) / torso
     up = sh - hip
-    lean = float(np.dot(up, door.normal) / (np.linalg.norm(up) + 1e-9)) if full else None
-    d_hip = door.signed_distance(hip) / torso if (lh is not None and rh is not None) else None
-    d_sh = door.signed_distance(sh) / torso if (ls is not None and rs is not None) else None
+    lean = (
+        float(np.dot(up, door.normal) / (np.linalg.norm(up) + 1e-9)) if full else None
+    )
+    d_hip = (
+        door.signed_distance(hip) / torso
+        if (lh is not None and rh is not None)
+        else None
+    )
+    d_sh = (
+        door.signed_distance(sh) / torso
+        if (ls is not None and rs is not None)
+        else None
+    )
     la, ra = _pt(kp, K.L_ANKLE, conf), _pt(kp, K.R_ANKLE, conf)
     both = la is not None and ra is not None
     d_ank = door.signed_distance((la + ra) / 2) / torso if both else None
@@ -178,20 +212,20 @@ class TrackState:
     smoother: Optional[KeypointSmoother] = None
     torso_hist: Optional[Deque[float]] = None
     stab: Optional[Stabilizer] = None
-    tension_ts: Optional[float] = None      # 마지막으로 '버팀'이었던 시각
-    lean_base: Optional[float] = None       # 이 사람의 평소 기울기 (기준)
+    tension_ts: Optional[float] = None  # 마지막으로 '버팀'이었던 시각
+    lean_base: Optional[float] = None  # 이 사람의 평소 기울기 (기준)
     lean_base_ts: Optional[float] = None
-    still_since: Optional[float] = None     # 가만히 있기 시작한 시각
+    still_since: Optional[float] = None  # 가만히 있기 시작한 시각
 
 
 @dataclass
 class PersonAssessment:
     track_id: int
-    level: int                     # 안정 수준 (stabilize=False 면 raw_level 과 같음)
+    level: int  # 안정 수준 (stabilize=False 면 raw_level 과 같음)
     reasons: List[str]
     flags: Dict[str, bool]
     debug: Dict[str, float]
-    raw_level: int = 0             # 이 프레임 규칙만으로 낸 순간 수준
+    raw_level: int = 0  # 이 프레임 규칙만으로 낸 순간 수준
 
 
 @dataclass
@@ -222,12 +256,16 @@ class PoseAnalyzer:
                 continue
             visible.append(p)
             kp = np.asarray(p.keypoints, dtype=np.float32)
-            kp[:, 0] *= aspect                    # 정규화 좌표 → 가로·세로 같은 단위
+            kp[:, 0] *= aspect  # 정규화 좌표 → 가로·세로 같은 단위
             st = self.tracks.setdefault(p.track_id, TrackState())
             if self.r["smooth"]:
                 if st.smoother is None:
-                    st.smoother = KeypointSmoother(self.r["smooth_min_cutoff"], self.r["smooth_beta"],
-                                                   min_conf=self.r["kp_conf"], max_gap_s=self.r["smooth_max_gap_s"])
+                    st.smoother = KeypointSmoother(
+                        self.r["smooth_min_cutoff"],
+                        self.r["smooth_beta"],
+                        min_conf=self.r["kp_conf"],
+                        max_gap_s=self.r["smooth_max_gap_s"],
+                    )
                 kp = st.smoother(kp, pf.ts)
             if st.torso_hist is None:
                 st.torso_hist = deque(maxlen=int(self.r["torso_median_n"]))
@@ -253,12 +291,20 @@ class PoseAnalyzer:
             if tid in seen:
                 continue
             if pf.ts - st.last_ts > self.r["track_timeout_s"]:
-                del self.tracks[tid]                      # 오래 안 보인 사람 정리
+                del self.tracks[tid]  # 오래 안 보인 사람 정리
             elif st.stab is not None:
                 lv = st.stab.update(pf.ts, 0)
                 if lv > 0:
-                    persons.append(PersonAssessment(tid, lv, ["not_visible", f"hold:{LEVEL_NAMES[lv]}"],
-                                                    {}, {}, raw_level=0))
+                    persons.append(
+                        PersonAssessment(
+                            tid,
+                            lv,
+                            ["not_visible", f"hold:{LEVEL_NAMES[lv]}"],
+                            {},
+                            {},
+                            raw_level=0,
+                        )
+                    )
 
         pet_near = self._pets(pf, pet_rules or {})
         level = max([a.level for a in persons], default=0)
@@ -275,7 +321,9 @@ class PoseAnalyzer:
         self._pet_since = None
 
     # ------------------------------------------------------------ 내부
-    def _vote(self, st: TrackState, key: str, value: bool, k: Optional[int] = None) -> bool:
+    def _vote(
+        self, st: TrackState, key: str, value: bool, k: Optional[int] = None
+    ) -> bool:
         q = st.votes.setdefault(key, deque(maxlen=self.r["vote_n"]))
         q.append(value)
         return sum(q) >= (self.r["vote_k"] if k is None else k)
@@ -289,14 +337,26 @@ class PoseAnalyzer:
     def _assess(self, tid: int, st: TrackState) -> PersonAssessment:
         r = self.r
         dbg: Dict[str, float] = {}
-        flags = {k: False for k in ("walking", "bracing", "dragged", "collapse", "leaning_on_door", "rising")}
+        flags = {
+            k: False
+            for k in (
+                "walking",
+                "bracing",
+                "dragged",
+                "collapse",
+                "leaning_on_door",
+                "rising",
+            )
+        }
         if not st.hist:
             return PersonAssessment(tid, 0, ["no_valid_pose"], flags, dbg)
         cur = st.hist[-1]
         vw = self._recent(st, r["vel_window_s"])
 
         # ---- 걷기 여부: 문 방향 발목 간격이 +/- 로 번갈아 바뀌는 횟수
-        gait = gait_rate([(m.ts, m.gait_sig) for m in self._recent(st, r["gait_s"])], r["gait_amp"])
+        gait = gait_rate(
+            [(m.ts, m.gait_sig) for m in self._recent(st, r["gait_s"])], r["gait_amp"]
+        )
         walking = gait is not None and gait > r["gait_rate_max"]
         if gait is not None:
             dbg["gait_rate"] = round(gait, 2)
@@ -304,31 +364,59 @@ class PoseAnalyzer:
 
         # ---- 엉덩이 속도 (문쪽 = d 감소 = 음수 기울기)
         hip_pts = [(m.ts, m.d_hip) for m in vw if m.d_hip is not None]
-        hip_v = -slope(np.array([a for a, _ in hip_pts]), np.array([b for _, b in hip_pts])) if hip_pts else 0.0
+        hip_v = (
+            -slope(np.array([a for a, _ in hip_pts]), np.array([b for _, b in hip_pts]))
+            if hip_pts
+            else 0.0
+        )
         dbg["hip_v_to_door"] = round(hip_v, 3)
 
         # ---- 기울기 변화 = 지금 기울기 - 평소 기울기 (+: 문 반대쪽)
         self._update_lean_base(st, cur)
-        if r["lean_base_still_s"] > 0:                       # 가만히 같은 자세로 있으면 그게 평소 자세
+        if r["lean_base_still_s"] > 0:  # 가만히 같은 자세로 있으면 그게 평소 자세
             still = abs(hip_v) < r["still_speed"] and cur.lean is not None
-            st.still_since = (st.still_since if st.still_since is not None else cur.ts) if still else None
-            if st.still_since is not None and cur.ts - st.still_since >= r["lean_base_still_s"]:
-                leans = [m.lean for m in self._recent(st, r["lean_base_still_s"]) if m.lean is not None]
+            st.still_since = (
+                (st.still_since if st.still_since is not None else cur.ts)
+                if still
+                else None
+            )
+            if (
+                st.still_since is not None
+                and cur.ts - st.still_since >= r["lean_base_still_s"]
+            ):
+                leans = [
+                    m.lean
+                    for m in self._recent(st, r["lean_base_still_s"])
+                    if m.lean is not None
+                ]
                 if leans and max(leans) - min(leans) < r["lean_away"] * 0.5:
-                    if st.lean_base is not None and abs(st.lean_base - float(np.median(leans))) >= r["lean_away"]:
-                        st.tension_ts = None                 # 그동안의 '버팀'은 평소 자세를 잘못 잡아서 생긴 것
+                    if (
+                        st.lean_base is not None
+                        and abs(st.lean_base - float(np.median(leans)))
+                        >= r["lean_away"]
+                    ):
+                        st.tension_ts = (
+                            None  # 그동안의 '버팀'은 평소 자세를 잘못 잡아서 생긴 것
+                        )
                         st.votes.pop("bracing", None)
                     st.lean_base = float(np.median(leans))
         base = st.lean_base if st.lean_base is not None else 0.0
-        dlean = (lambda m: None if m.lean is None else m.lean - base)
+        dlean = lambda m: None if m.lean is None else m.lean - base
         cur_d = dlean(cur)
         dbg["lean"] = round(cur.lean or 0.0, 3)
         dbg["lean_change"] = round(cur_d or 0.0, 3)
 
         # ---- 버팀: 상체를 문 반대쪽으로 기울인 채 유지
         brace_win = self._recent(st, r["brace_s"])
-        brace_now = (cur_d is not None and cur_d >= r["lean_away"] and len(brace_win) >= 2 and
-                     all(dlean(m) is not None and dlean(m) >= r["lean_away"] * 0.8 for m in brace_win))
+        brace_now = (
+            cur_d is not None
+            and cur_d >= r["lean_away"]
+            and len(brace_win) >= 2
+            and all(
+                dlean(m) is not None and dlean(m) >= r["lean_away"] * 0.8
+                for m in brace_win
+            )
+        )
         flags["bracing"] = self._vote(st, "bracing", brace_now)
         if flags["bracing"]:
             st.tension_ts = cur.ts
@@ -336,35 +424,75 @@ class PoseAnalyzer:
         # ---- 흐트러진 채 끌려감: 걷지 않는데, 몸이 기운 상태(또는 방금 버팀)로 문쪽으로 빠르게 이동
         # 똑바로 선 채 몸 전체가 움직이면(걸어서 다가감, 카메라 흔들림) 외력으로 보지 않는다.
         tilted = cur_d is not None and abs(cur_d) >= r["lean_away"]
-        braced_recently = st.tension_ts is not None and cur.ts - st.tension_ts <= r["brace_memory_s"]
-        drag_thr = r["drag_speed"] if gait is not None or r["drag_speed_nogait"] is None else r["drag_speed_nogait"]
-        rising = False                                        # 문쪽으로 숙였다가 펴는 중 = 일어나는 동작
+        braced_recently = (
+            st.tension_ts is not None and cur.ts - st.tension_ts <= r["brace_memory_s"]
+        )
+        drag_thr = (
+            r["drag_speed"]
+            if gait is not None or r["drag_speed_nogait"] is None
+            else r["drag_speed_nogait"]
+        )
+        rising = False  # 문쪽으로 숙였다가 펴는 중 = 일어나는 동작
         if r["rise_delta"] > 0 and cur_d is not None and cur_d < 0:
-            past = [m for m in st.hist if 0.4 <= cur.ts - m.ts <= 0.6 and m.lean is not None]
+            past = [
+                m for m in st.hist if 0.4 <= cur.ts - m.ts <= 0.6 and m.lean is not None
+            ]
             if past:
                 rising = cur_d - dlean(past[0]) >= r["rise_delta"]
                 dbg["rise"] = round(cur_d - dlean(past[0]), 3)
         flags["rising"] = rising
-        dragged_now = hip_v >= drag_thr and not walking and not rising and (tilted or braced_recently)
+        dragged_now = (
+            hip_v >= drag_thr
+            and not walking
+            and not rising
+            and (tilted or braced_recently)
+        )
         flags["dragged"] = self._vote(st, "dragged", dragged_now)
 
         # ---- 버티다 무너짐: 엉덩이가 발보다 문쪽으로 갑자기 쏠림
         collapse_now = False
-        com = [(m.ts, m.d_ank - m.d_hip) for m in self._recent(st, r["collapse_recent_s"])
-               if m.d_ank is not None and m.d_hip is not None]
+        com = [
+            (m.ts, m.d_ank - m.d_hip)
+            for m in self._recent(st, r["collapse_recent_s"])
+            if m.d_ank is not None and m.d_hip is not None
+        ]
         if com and cur.d_ank is not None and cur.d_hip is not None:
             jump = (cur.d_ank - cur.d_hip) - min(v for _, v in com)
             dbg["com_jump"] = round(jump, 3)
-            recent_tension = st.tension_ts is not None and cur.ts - st.tension_ts <= r["collapse_recent_s"]
+            recent_tension = (
+                st.tension_ts is not None
+                and cur.ts - st.tension_ts <= r["collapse_recent_s"]
+            )
             collapse_now = recent_tension and jump >= r["collapse_jump"] and hip_v > 0
-        flags["collapse"] = self._vote(st, "collapse", collapse_now, r["collapse_vote_k"])
+        flags["collapse"] = self._vote(
+            st, "collapse", collapse_now, r["collapse_vote_k"]
+        )
 
         # ---- 등을 기댐 (수준과 별개 플래그): 어깨가 문틈에 붙어 있고, 손이 몸보다 문쪽으로 나가 있지 않음
         hands_behind = all(d >= (cur.d_sh or 0) - 0.05 for d in cur.wrists.values())
-        flags["leaning_on_door"] = (cur.d_sh is not None and abs(cur.d_sh) <= r["back_lean_dist"]
-                                    and hands_behind)
+        flags["leaning_on_door"] = (
+            cur.d_sh is not None
+            and abs(cur.d_sh) <= r["back_lean_dist"]
+            and hands_behind
+        )
+
+        # 확 당김: 팔은 문쪽으로 뻗은 채 상체가 0.3초 사이 문 반대쪽으로 확 젖혀짐 (끼인 끈을 잡아당기는 순간)
+        past = [
+            m for m in st.hist if 0.25 <= cur.ts - m.ts <= 0.4 and m.lean is not None
+        ]
+        yank_now = (
+            cur.lean is not None
+            and bool(past)
+            and cur.lean - past[0].lean >= r["yank_lean"]
+            and cur.d_sh is not None
+            and bool(cur.wrists)
+            and min(cur.wrists.values()) <= cur.d_sh - r["yank_reach"]
+        )
+        flags["yank"] = self._vote(st, "yank", bool(yank_now), 2)
 
         level, reasons = 0, []
+        if flags["yank"]:
+            level, reasons = 3, reasons + ["yanked_back"]
         if flags["dragged"]:
             level, reasons = 3, reasons + ["dragged_toward_door"]
         if flags["collapse"]:
@@ -380,14 +508,20 @@ class PoseAnalyzer:
         if st.lean_base is None:
             st.lean_base, st.lean_base_ts = cur.lean, cur.ts
             return
-        dt = max(0.0, cur.ts - (st.lean_base_ts if st.lean_base_ts is not None else cur.ts))
+        dt = max(
+            0.0, cur.ts - (st.lean_base_ts if st.lean_base_ts is not None else cur.ts)
+        )
         st.lean_base_ts = cur.ts
         if abs(cur.lean - st.lean_base) < self.r["lean_away"] * 0.5:
-            st.lean_base += min(1.0, dt / self.r["lean_base_tau_s"]) * (cur.lean - st.lean_base)
+            st.lean_base += min(1.0, dt / self.r["lean_base_tau_s"]) * (
+                cur.lean - st.lean_base
+            )
 
     def _pets(self, pf: PoseFrame, pr: dict) -> bool:
         """2차: 반려동물이 문 주변 영역에 일정 시간 이상 머무르면 True."""
-        near = any(p.in_door_zone and p.score >= pr.get("min_score", 0.4) for p in pf.pets)
+        near = any(
+            p.in_door_zone and p.score >= pr.get("min_score", 0.4) for p in pf.pets
+        )
         if not near:
             self._pet_since = None
             return False
