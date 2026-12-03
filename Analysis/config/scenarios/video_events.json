@@ -103,10 +103,10 @@
   ],
   "normal_hurry_001": [
     [0.0, "door", "open"], [2.1, "door", "closing"], [2.8, "door", "closed"], [3.0, "car", "moving"],
-     [3.0, "car", "stopped"], [11.7, "door", "open"]
+    [10.8, "car", "stopped"], [11.0, "door", "open"]
   ],
   "normal_spin_001": [
-    [0.0,"door","open"],[4.8,"door","closing"],[5.8,"door","closed"],[6.2,"car","moving"],
-    [9.5,"car","stopped"],[9.8,"door","open"]
+    [0.0, "door", "closed"], [0.9, "door", "open"], [5.4, "door", "closing"], [7.3, "door", "closed"],
+    [7.5, "car", "moving"], [9.5, "car", "stopped"], [9.7, "door", "open"], [12.9, "door", "closing"]
   ]
 }
