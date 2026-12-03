@@ -108,5 +108,11 @@
   "normal_spin_001": [
     [0.0, "door", "closed"], [0.9, "door", "open"], [5.4, "door", "closing"], [7.3, "door", "closed"],
     [7.5, "car", "moving"], [9.5, "car", "stopped"], [9.7, "door", "open"], [12.9, "door", "closing"]
+  ],
+  "normal_ride_003": [
+    [0.0, "door", "open"], [7.3, "door", "closing"], [9.0, "door", "closed"]
+  ],
+  "normal_fall_003": [
+    [0.0, "door", "closed"], [0.0, "car", "moving"], [15.0, "car", "stopped"], [15.6, "door", "open"]
   ]
 }
