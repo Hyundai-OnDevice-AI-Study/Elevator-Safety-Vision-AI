@@ -114,5 +114,15 @@
   ],
   "normal_fall_003": [
     [0.0, "door", "closed"], [0.0, "car", "moving"], [15.0, "car", "stopped"], [15.6, "door", "open"]
+  ],
+  "normal_crowd_004": [
+    [0, "door", "open"], [0.5, "door", "closing"], [1.5, "door", "closed"],
+    [5.7, "door", "open"], [16.0, "door", "closing"], [17.5, "door", "closed"]
+  ],
+  "normal_hurry_002": [
+    [0, "door", "open"], [6.8, "door", "closing"], [8.8, "door", "closed"], [9.8, "car", "moving"]
+  ],
+  "normal_ride_004": [
+    [0, "door", "open"], [11.8, "door", "closing"], [13.8, "door", "closed"], [14.8, "car", "moving"]
   ]
 }
