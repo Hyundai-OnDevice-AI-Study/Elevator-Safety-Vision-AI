@@ -1,0 +1,64 @@
+{
+  "_comment": "normal_fall_003.mp4 설정. 직접 촬영 영상(세로 720x1280). 문틈은 닫힌 문의 가는 세로 틈을 위(문 윗틀)부터 아래(바닥)까지 따라 맞춘 값.",
+  "vision": {
+    "video": "videos/normal/normal_fall_003.mp4",
+    "pose_model": "models/yolo11n-pose_320_int8_static.onnx",
+    "input_size": 320,
+    "conf_thr": 0.4,
+    "iou_thr": 0.5,
+    "max_persons": 5,
+    "threads": 4,
+    "realtime": true,
+    "loop": false,
+    "resize_width": 640
+  },
+  "pet": {
+    "enabled": true,
+    "model": "models/yolo11n_320.onnx",
+    "input_size": 320,
+    "conf_thr": 0.35,
+    "every_n": 3
+  },
+  "door": {
+    "gap_p1": [
+      0.632,
+      0.135
+    ],
+    "gap_p2": [
+      0.559,
+      0.637
+    ],
+    "zone_width": 0.1,
+    "button_panel": [
+      0.27,
+      0.29,
+      0.37,
+      0.49
+    ],
+    "inside_point": [
+      0.4,
+      0.85
+    ],
+    "ignore": [
+      [
+        [
+          0.38,
+          0.1
+        ],
+        [
+          0.99,
+          0.1
+        ],
+        [
+          0.99,
+          0.72
+        ],
+        [
+          0.38,
+          0.6
+        ]
+      ]
+    ],
+    "_ignore_comment": "문 면에 비친 사람 무시: 발(가장 아래 관절)이 문 면(문 아랫단 위쪽) 안에 있으면 반사로 봄. 실제 사람은 문 아래 바닥에 서 있어 걸리지 않음"
+  }
+}

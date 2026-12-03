@@ -178,5 +178,15 @@
    "device_events": [[0.0, "door", "closed"], [0.9, "door", "open"], [5.4, "door", "closing"], [7.3, "door", "closed"],
                      [7.5, "car", "moving"], [9.5, "car", "stopped"], [9.7, "door", "open"], [12.9, "door", "closing"]],
    "expected_state": "MONITORING",
-   "_note": "카 안에서 팔을 벌리고 빙글빙글 돎, 7.3~9.7s 문 닫힘."}
+   "_note": "카 안에서 팔을 벌리고 빙글빙글 돎, 7.3~9.7s 문 닫힘."},
+  {"name": "normal_ride_003", "poses": "data/poses/normal_ride_003.jsonl", "vision_config": "../Vision/config/vision_normal_ride_003.json",
+   "expected_max_level": 0,
+   "device_events": [[0.0, "door", "open"], [7.3, "door", "closing"], [9.0, "door", "closed"]],
+   "expected_state": "MONITORING",
+   "_note": "직접 촬영. 두 사람이 차례로 타고 버튼을 누름, 7.3~9.0s 문 닫힘."},
+  {"name": "normal_fall_003", "poses": "data/poses/normal_fall_003.jsonl", "vision_config": "../Vision/config/vision_normal_fall_003.json",
+   "expected_max_level": 0,
+   "device_events": [[0.0, "door", "closed"], [0.0, "car", "moving"], [15.0, "car", "stopped"], [15.6, "door", "open"]],
+   "expected_state": "MONITORING",
+   "_note": "직접 촬영. 문 닫힌 채 카 이동 중 한 사람이 1~7s 쪼그려 앉아 있다가 7s에 빠르게 일어섬(웅크린 동안은 검출 안 됨), 다른 사람은 벽에 기대 휴대폰을 봄. 15.6s 문 열림."}
 ]
