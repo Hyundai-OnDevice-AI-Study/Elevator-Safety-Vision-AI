@@ -16,6 +16,10 @@
     [0.0, "door", "open"], [0.8, "door", "closing"], [1.5, "door", "closed"], [2.0, "car", "moving"],
     [4.0, "beam", "top", 0.1], [4.6, "beam", "bottom", 0.1]
   ],
+
+  "leash_entrap_010": [
+    [0.0, "door", "closing"], [2.0, "door", "closed"]
+  ],
   "lift_entrap_001": [
     [0.0, "door", "open"], [1.0, "door", "closing"], [1.8, "door", "closed"],
     [3.0, "beam", "bottom", 0.5]
@@ -66,5 +70,13 @@
   "normal_bike_001": [
     [0.0, "door", "closed"], [0.1, "door", "open"], [6.1, "door", "closing"], [7.6, "door", "closed"], 
     [8.0, "car", "moving"], [11.5, "car", "stopped"], [11.8, "door", "open"]
+  ],
+  "normal_hurry_001": [
+    [0.0, "door", "open"], [2.1, "door", "closing"], [2.8, "door", "closed"], [3.0, "car", "moving"],
+     [3.0, "car", "stopped"], [11.7, "door", "open"]
+  ],
+  "normal_spin_001": [
+    [0.0,"door","open"],[4.8,"door","closing"],[5.8,"door","closed"],[6.2,"car","moving"],
+    [9.5,"car","stopped"],[9.8,"door","open"]
   ]
 }
