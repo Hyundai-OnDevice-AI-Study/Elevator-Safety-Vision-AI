@@ -101,7 +101,9 @@ def main():
     final, log = run(frames, door, rules, events, recorder=rec)
     if rec:
         rec.close()
-    peak = max((m.state for _, m in log if isinstance(m, StateChange)),
+    first_door = next((v for _, k, v, *_ in sorted(events, key=lambda e: e[0]) if k == "door"), "closed")
+    start = "DOOR_OPEN" if first_door == "open" else "MONITORING"    # 시작 상태도 '가장 높은 상태' 후보에 넣음
+    peak = max([start] + [m.state for _, m in log if isinstance(m, StateChange)],
                key=lambda s: ["DOOR_OPEN", "MONITORING", "WARNING", "FAULT", "SLOW_OBSERVE", "DANGER_MOVING"].index(s),
                default=final)
     print(f"\n최종 상태 {final}, 가장 높은 상태 {peak}" + (f", 기대 {expected} → {'PASS' if peak == expected else 'FAIL'}"
