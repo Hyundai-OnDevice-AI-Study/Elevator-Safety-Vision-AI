@@ -188,5 +188,15 @@
    "expected_max_level": 0,
    "device_events": [[0.0, "door", "closed"], [0.0, "car", "moving"], [15.0, "car", "stopped"], [15.6, "door", "open"]],
    "expected_state": "MONITORING",
-   "_note": "직접 촬영. 문 닫힌 채 카 이동 중 한 사람이 1~7s 쪼그려 앉아 있다가 7s에 빠르게 일어섬(웅크린 동안은 검출 안 됨), 다른 사람은 벽에 기대 휴대폰을 봄. 15.6s 문 열림."}
+   "_note": "직접 촬영. 문 닫힌 채 카 이동 중 한 사람이 1~7s 쪼그려 앉아 있다가 7s에 빠르게 일어섬(웅크린 동안은 검출 안 됨), 다른 사람은 벽에 기대 휴대폰을 봄. 15.6s 문 열림."},
+  {"name": "normal_hurry_002", "poses": "data/poses/normal_hurry_002.jsonl", "vision_config": "../Vision/config/vision_normal_hurry_002.json",
+   "expected_max_level": 0,
+   "device_events": [[0.0, "door", "open"], [6.8, "door", "closing"], [8.8, "door", "closed"], [9.8, "car", "moving"]],
+   "expected_state": "MONITORING",
+   "_note": "직접 촬영. 0~4s 남자가 뛰어 탑승, 6.8~8.8s 문 닫힘, 이후 두 사람이 버튼 앞에 서 있음. 9~10.5s 카메라가 움직임(설정은 움직인 뒤 화면 기준). 카 이동 시각은 층 표시가 안 보여 문 닫힘 1초 뒤로 가정."},
+  {"name": "normal_ride_004", "poses": "data/poses/normal_ride_004.jsonl", "vision_config": "../Vision/config/vision_normal_ride_004.json",
+   "expected_max_level": 0,
+   "device_events": [[0.0, "door", "open"], [11.8, "door", "closing"], [13.8, "door", "closed"], [14.8, "car", "moving"]],
+   "expected_state": "MONITORING",
+   "_note": "직접 촬영. 11.8~13.8s 문 닫힘. 26~42s 남자가 허리를 깊게 숙이고 바닥을 봄(숙인 채 발을 옮김), 여자는 화면 오른쪽 끝에 몸이 잘림. 14.5~15s 카메라가 움직임(설정은 움직인 뒤 화면 기준). 카 이동 시각은 문 닫힘 1초 뒤로 가정. 알려진 한계: 깊게 숙인 채 이동 → 끌림 오인, 화면 끝에 잘린 사람 → 관절 흔들림."}
 ]

@@ -1,0 +1,64 @@
+{
+  "_comment": "normal_ride_003.mp4 설정. 직접 촬영 영상(세로 화면이 가로 1920x1080 안에 검은 띠와 함께 들어감). 문틈은 문이 반쯤 열린 프레임에서 열린 틈의 가운데로 맞춘 값.",
+  "vision": {
+    "video": "videos/normal/normal_ride_003.mp4",
+    "pose_model": "models/yolo11n-pose_320_int8_static.onnx",
+    "input_size": 320,
+    "conf_thr": 0.4,
+    "iou_thr": 0.5,
+    "max_persons": 5,
+    "threads": 4,
+    "realtime": true,
+    "loop": false,
+    "resize_width": 640
+  },
+  "pet": {
+    "enabled": true,
+    "model": "models/yolo11n_320.onnx",
+    "input_size": 320,
+    "conf_thr": 0.35,
+    "every_n": 3
+  },
+  "door": {
+    "gap_p1": [
+      0.5949,
+      0.2089
+    ],
+    "gap_p2": [
+      0.6028,
+      0.6733
+    ],
+    "zone_width": 0.1,
+    "button_panel": [
+      0.2213,
+      0.2556,
+      0.3874,
+      0.5522
+    ],
+    "inside_point": [
+      0.4526,
+      0.6822
+    ],
+    "exclude": [],
+    "ignore": [
+      [
+        [
+          0.3478,
+          0.2233
+        ],
+        [
+          0.9289,
+          0.1911
+        ],
+        [
+          0.7885,
+          0.7122
+        ],
+        [
+          0.4348,
+          0.6422
+        ]
+      ]
+    ]
+  }
+}
