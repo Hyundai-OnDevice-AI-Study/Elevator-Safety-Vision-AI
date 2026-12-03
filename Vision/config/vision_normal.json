@@ -4,7 +4,7 @@
     "video": "videos/leash/cam03_leash_drag.mp4",
     "pose_model": "models/yolo11n-pose_320_int8_static.onnx",
     "input_size": 320,
-    "conf_thr": 0.6,
+    "conf_thr": 0.4,
     "iou_thr": 0.5,
     "max_persons": 5,
     "threads": 4,
