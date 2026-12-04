@@ -5,3 +5,10 @@ __pycache__/
 *.egg-info/
 # 실행 결과물 (해석에 넘길 jsonl 은 Analysis/data/poses/ 에 커밋)
 out/
+# AWS IoT 인증서·키 (Control/cloud/README.md: 저장소 밖 ~/.aws-iot/ 에 둔다)
+*.pem
+*.pem.crt
+*.pem.key
+*.private.key
+.aws-iot/
+.env
