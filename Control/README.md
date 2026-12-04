@@ -47,7 +47,11 @@ pi/          Raspberry Pi 쪽
   door_control/esp32_link.py    프로토콜 처리 (입출력 없음)
   door_control/esp32_bridge.py  시리얼 브리지 + 손으로 시험하는 창 (--port / --fake)
   door_control/fake_esp32.py    가짜 ESP32 (하드웨어 없이 시험, 펌웨어 동작 참고용)
+  door_control/cloud_link.py    위험 이벤트를 AWS IoT Core 로 전송 (단계가 바뀔 때만)
+  door_control/clip_recorder.py danger 앞뒤 영상 클립을 S3 에 업로드
+  requirements.txt              pip install -r requirements.txt (+ sudo apt install ffmpeg)
   tests/                        python -m pytest -q
+cloud/       AWS 구성 (IoT 정책·Rule SQL·IAM 정책·Lambda) — cloud/README.md
 (예정) HX711 읽기, 부저·경광등·음성
 ```
 
