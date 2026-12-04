@@ -395,6 +395,10 @@ def main(argv=None) -> int:
                 elif cmd == "help":
                     print(__doc__.split("명령")[1].strip().split("\n", 1)[1], flush=True)
 
+                elif cmd == "reset_but":
+                    dev["beam"] = "unbroken"
+                    log("beam 상태를 unbroken으로 초기화")
+
                 else:
                     log("알 수 없는 명령 (help)")
 
