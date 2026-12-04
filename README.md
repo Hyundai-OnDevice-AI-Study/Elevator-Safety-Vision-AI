@@ -8,6 +8,7 @@ common/     공유 (팀 합의로만 수정)   메시지 정의 · 전송(Queue/
 Vision/     비전 팀                   영상 → YOLO-pose(ONNX) → 추적 → PoseFrame
 Analysis/   해석·조건판별 팀          PoseFrame → 자세 규칙 → 수준(0~3)  (이후 state 상태 머신도 여기)
 Control/    센싱·제어 팀              ESP32: 문·카 제어 / Pi: HX711 압력·경보 출력  (준비 중)
+e2e/        통합 시험                 영상 → 비전 → 해석 → ESP32 → 클라우드 end-to-end 시간·정확도 (e2e/README.md)
 PJ1/        프로젝트 관리 문서
 ```
 
@@ -74,6 +75,18 @@ cp Vision/config/vision_cam03_leash_drag.json Vision/config/vision_leash004.json
 cd Vision && python tools/draw_door_line.py --video videos/leash/leash_entrap_004.mp4 --config config/vision_leash004.json && cd ..
 python run_video.py Vision/videos/leash/leash_entrap_004.mp4 --config Vision/config/vision_leash004.json
 ```
+
+## 전체 시스템 평가 (`run_eval.py`)
+
+영상(가상 카메라) → 비전 → 해석 → ESP32 → 클라우드를 한 번에 돌려 정확도·모듈별 시간·end-to-end 시간을 `out/eval/<시각>/EVAL.md` 로 낸다.
+
+```bash
+python run_eval.py --quick --tests                                     # PC: 실제 펌웨어를 PC 에서 돌려 대표 6편 + 단위 테스트
+python run_eval.py                                                     # PC: 모든 영상
+python run_eval.py --hw /dev/ttyUSB0 --floor 1 --beam gpio:26 --cloud aws   # Pi + 키트 + 실제 빔 + AWS
+```
+
+자세한 내용은 `e2e/README.md`.
 
 ## 바로 해 보기 (테스트)
 
