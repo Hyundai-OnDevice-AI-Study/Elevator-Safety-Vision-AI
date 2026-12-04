@@ -48,9 +48,8 @@
     "dwell_s": 0.5
   },
   "beam": {
-    "_comment": "카 도어-승강장 도어 사이 틈의 IR 브레이크빔 (top, bottom). 디바운스는 센싱 쪽에서 처리",
-    "settle_s": 0.3,
-    "memory_s": 2.0
+    "_comment": "카 도어-승강장 도어 사이 틈의 IR 브레이크빔 1개 (broken/unbroken). 디바운스는 센싱 쪽에서 처리. 끊김은 관리자 리셋까지 래치",
+    "settle_s": 0.3
   },
   "vision_timeout_s": 1.0,
   "state": {

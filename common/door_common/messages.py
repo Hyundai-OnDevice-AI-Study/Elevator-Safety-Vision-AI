@@ -87,9 +87,9 @@ class DeviceEvent:
     ts: float
     kind: str                         # "door" | "car" | "beam" | "rescue" | "fault" | "operator"
     value: str                        # door: open/closing/closed, car: stopped/moving,
-                                      # beam: top_blocked/top_clear/bottom_blocked/bottom_clear (디바운스 후),
+                                      # beam: broken/unbroken (빔 1개, 디바운스 후. 끊김은 관리자 리셋까지 래치),
                                       # rescue: start/done/failed (ESP32 출발층 복귀 진행),
-                                      # fault: 원인 문자열 또는 "clear"(고장 해제), operator: "reset"(DANGER_MOVING 해제)
+                                      # fault: 원인 문자열 또는 "clear"(고장 해제), operator: "reset"(DANGER_MOVING·빔 래치 해제)
     type: str = "DeviceEvent"
     v: int = SCHEMA_VERSION
 

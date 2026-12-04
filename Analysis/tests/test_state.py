@@ -42,8 +42,8 @@ class Sim:
         self.log += out
         return out
 
-    def beam(self, name, blocked):
-        return self.dev("beam", f"{name}_{'blocked' if blocked else 'clear'}")
+    def beam(self, broken):
+        return self.dev("beam", "broken" if broken else "unbroken")
 
 
 def test_door_cycle():
@@ -91,7 +91,7 @@ def test_no_car_or_door_commands():
     """ESP32 로는 상태만 보낸다. 상태 머신은 car/door 명령을 만들지 않는다."""
     s = Sim(car="moving")
     s.pose(3, 0.5)
-    s.beam("top", True)
+    s.beam(True)
     s.dev("car", "stopped")
     s.dev("door", "open")
     s.dev("operator", "reset")
@@ -101,7 +101,7 @@ def test_no_car_or_door_commands():
 def test_beam_while_stopped_is_out_of_scope():
     s = Sim()
     s.pose(0, 0.5)
-    s.beam("top", True)
+    s.beam(True)
     s.pose(0, 0.5)
     assert s.sm.state == MONITORING                    # 정지 상황은 다루지 않음
 
@@ -109,13 +109,13 @@ def test_beam_while_stopped_is_out_of_scope():
 def test_beam_ignored_while_door_open_and_before_settle():
     s = Sim(door="open", car="moving")
     s.pose(0)
-    s.beam("top", True)                                # 문이 열려 있을 때는 사람이 지나가며 끊음
+    s.beam(True)                                # 문이 열려 있을 때는 사람이 지나가며 끊음
     s.pose(0, 0.5)
     assert s.sm.state == DOOR_OPEN
-    s.beam("top", False)
+    s.beam(False)
     s.dev("door", "closed")
-    s.beam("bottom", True)                             # 문 닫힘 직후(settle_s 전)의 흔들림
-    s.beam("bottom", False)
+    s.beam(True)                             # 문 닫힘 직후(settle_s 전)의 흔들림
+    s.beam(False)
     s.pose(0, 1.0)
     assert s.sm.state == MONITORING
 
@@ -123,7 +123,7 @@ def test_beam_ignored_while_door_open_and_before_settle():
 def test_beam_blocked_at_close_then_car_moves():
     s = Sim(door="open")
     s.pose(0)
-    s.beam("bottom", True)
+    s.beam(True)
     s.dev("door", "closed")                            # 끈이 빔 높이에 걸친 채로 문이 닫힘
     s.pose(0, 0.5)
     assert s.sm.state == MONITORING                    # 아직 서 있음
@@ -134,11 +134,11 @@ def test_beam_blocked_at_close_then_car_moves():
 def test_beam_only_while_moving_slows_and_observes_until_car_stops():
     s = Sim(car="moving")
     s.pose(0, 0.5)
-    out = s.beam("top", True) + s.beam("top", False)   # 움직이는 끈이 빔을 잠깐 지나감, 비전은 정상
+    out = s.beam(True) + s.beam(False)   # 움직이는 끈이 빔을 잠깐 지나감, 비전은 정상
     assert states(out) == [SLOW_OBSERVE] and s.sm.esp32_state == "warning"
     assert ("notify", "emergency") in cmds(out)
     s.pose(0, 3.0)
-    assert s.sm.state == SLOW_OBSERVE                  # 빔 기억이 지나도 카가 설 때까지 관찰
+    assert s.sm.state == SLOW_OBSERVE                  # 빔이 다시 이어져도 카가 설 때까지 관찰
     out = s.dev("car", "stopped")
     assert states(out) == [MONITORING] and s.sm.esp32_state == "normal"
 
@@ -146,7 +146,7 @@ def test_beam_only_while_moving_slows_and_observes_until_car_stops():
 def test_vision_while_slowing_escalates_to_danger():
     s = Sim(car="moving")
     s.pose(0, 0.5)
-    s.beam("top", True)
+    s.beam(True)
     assert s.sm.state == SLOW_OBSERVE
     out = s.pose(3)                                    # 관찰 중 몸이 끌려감
     assert states(out) == [DANGER_MOVING] and s.sm.esp32_state == "danger"
@@ -155,15 +155,15 @@ def test_vision_while_slowing_escalates_to_danger():
 def test_beam_with_vision_first_is_danger():
     s = Sim(car="moving")
     s.pose(3, 0.5)                                     # 비전이 먼저 흐트러짐을 봄 (WARNING)
-    out = s.beam("bottom", True)
+    out = s.beam(True)
     assert states(out) == [DANGER_MOVING]
 
 
 def test_danger_held_until_operator_reset():
     s = Sim(car="moving")
     s.pose(3, 0.5)
-    s.beam("top", True)
-    s.beam("top", False)
+    s.beam(True)
+    s.beam(False)
     # ESP32: 비상정지 → 출발층 복귀 → 문 열림
     for kind, value in (("car", "stopped"), ("rescue", "start"), ("car", "moving"), ("car", "stopped"),
                         ("door", "open"), ("rescue", "done")):
@@ -177,7 +177,7 @@ def test_danger_held_until_operator_reset():
 def test_danger_reset_on_door_open_option():
     s = Sim({"state": {"danger_moving_reset": "door_open"}}, car="moving")
     s.pose(3, 0.5)
-    s.beam("top", True)
+    s.beam(True)
     s.dev("car", "stopped")
     out = s.dev("door", "open")
     assert states(out) == [DOOR_OPEN]
@@ -186,7 +186,7 @@ def test_danger_reset_on_door_open_option():
 def test_rescue_failure_is_notified():
     s = Sim(car="moving")
     s.pose(3, 0.5)
-    s.beam("top", True)
+    s.beam(True)
     s.dev("car", "stopped")
     out = s.dev("rescue", "failed")
     assert ("notify", "fault") in cmds(out) and s.sm.state == DANGER_MOVING
@@ -213,7 +213,7 @@ def test_danger_overrides_fault():
     s = Sim(car="moving")
     s.pose(3, 0.5)
     s.dev("fault", "door_sensor")
-    assert states(s.beam("top", True)) == [DANGER_MOVING]
+    assert states(s.beam(True)) == [DANGER_MOVING]
 
 
 def test_commands_only_on_transition():
@@ -236,10 +236,94 @@ def test_pipeline_resets_pose_on_door_open_and_runs_cam03():
     frames = [f for f in read_jsonl(os.path.join(_ROOT, "Analysis", "tests", "data", "cam03_leash_drag.jsonl"))
               if isinstance(f, PoseFrame)]
     events = [[0.0, "door", "open"], [0.8, "door", "closing"], [1.5, "door", "closed"], [2.0, "car", "moving"],
-              [5.8, "beam", "top_blocked"], [5.9, "beam", "top_clear"]]
+              [5.8, "beam", "broken"], [5.9, "beam", "unbroken"]]
     final, log = run(frames, DoorGeometry.from_config(cfg), rules, events, quiet=True)
     seq = [(round(t, 2), m.state) for t, m in log if isinstance(m, StateChange)]
     assert seq[0][1] == MONITORING
     assert next(t for t, s in seq if s == SLOW_OBSERVE) <= 5.85
     assert next(t for t, s in seq if s == DANGER_MOVING) <= 6.3
     assert final == DANGER_MOVING
+
+
+# ---------------------------------------------------------------- 빔 래치 (관리자 리셋까지)
+def test_beam_latch_survives_unbroken_stop_and_door_open():
+    """끈이 빔을 지나가 unbroken 이 돼도, 카가 서도, 문이 열려도 래치는 남는다."""
+    s = Sim(car="moving")
+    s.pose(0, 0.5)
+    s.beam(True)
+    s.beam(False)
+    assert s.sm.beam_latched
+    s.dev("car", "stopped")
+    s.dev("door", "open")
+    s.pose(0, 5.0)
+    assert s.sm.beam_latched and s.sm.state == DOOR_OPEN
+    s.dev("door", "closed")
+    s.pose(0, 0.5)
+    out = s.dev("car", "moving")                       # 리셋 없이 다시 출발 → 바로 감속·관찰
+    assert states(out) == [SLOW_OBSERVE]
+    ev = next(m for m in out if isinstance(m, StateChange)).evidence
+    assert ev["danger"] == ["beam"] and ev["beam"]["latched"] and not ev["beam"]["broken"]
+
+
+def test_operator_reset_clears_beam_latch_even_without_danger():
+    s = Sim(car="moving")
+    s.pose(0, 0.5)
+    s.beam(True)
+    s.beam(False)
+    s.dev("car", "stopped")
+    assert s.sm.state == MONITORING and s.sm.beam_latched
+    s.dev("operator", "reset")
+    assert not s.sm.beam_latched
+    s.pose(0, 0.5)
+    assert states(s.dev("car", "moving")) == []        # 래치가 풀렸으므로 그냥 MONITORING
+    assert s.sm.state == MONITORING
+
+
+def test_operator_reset_while_still_broken_relatches():
+    """리셋 순간에도 빔이 끊겨 있으면(끈이 아직 걸려 있음) 바로 다시 래치."""
+    s = Sim(car="moving")
+    s.pose(3, 0.5)
+    s.beam(True)
+    assert s.sm.state == DANGER_MOVING
+    s.dev("car", "stopped")
+    s.dev("operator", "reset")
+    assert s.sm.beam_latched
+
+
+def test_beam_broken_before_settle_latches_once_settled():
+    """문이 닫히는 순간부터 끈이 걸쳐 있으면 settle_s 가 지난 뒤 래치 (이벤트가 다시 안 와도)."""
+    s = Sim(door="open")
+    s.pose(0)
+    s.beam(True)
+    s.dev("door", "closed")
+    assert not s.sm.beam_latched                       # settle_s 전
+    s.pose(0, 0.5)
+    assert s.sm.beam_latched
+    s.beam(False)
+    s.pose(0, 0.5)
+    assert states(s.dev("car", "moving")) == [SLOW_OBSERVE]
+
+
+def test_beam_broken_and_cleared_before_settle_is_not_latched():
+    s = Sim(door="open")
+    s.pose(0)
+    s.dev("door", "closed")
+    s.beam(True)                                       # 문 닫힘 충격
+    s.beam(False)
+    s.pose(0, 1.0)
+    assert not s.sm.beam_latched
+
+
+def test_repeated_broken_messages_are_idempotent():
+    """UDP 재전송으로 같은 값이 여러 번 와도 상태·명령은 한 번만."""
+    s = Sim(car="moving")
+    s.pose(0, 0.5)
+    first = s.beam(True)
+    again = s.beam(True) + s.beam(True)
+    assert states(first) == [SLOW_OBSERVE] and not states(again) and not cmds(again)
+
+
+def test_legacy_two_beam_values_still_work():
+    s = Sim(car="moving")
+    s.pose(0, 0.5)
+    assert states(s.dev("beam", "bottom_blocked")) == [SLOW_OBSERVE]

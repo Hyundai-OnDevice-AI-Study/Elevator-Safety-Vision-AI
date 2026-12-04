@@ -64,7 +64,7 @@ def to_event(msg: Any, wall_now: float, mono_now: float, thing: str = "elevator_
     if prev == event:
         return None
     ev = msg.evidence or {}
-    hits = ev.get("danger", [])                                         # ["beam_top", ...] (끊겼거나 기억 중인 빔)
+    hits = ev.get("danger", [])                                         # ["beam"] (관리자 리셋 전까지 래치된 빔 끊김)
     event_ts = int(round((wall_now - (mono_now - msg.ts)) * 1000))      # 상태가 바뀐 벽시계 시각 (ms)
     event_id = f"{thing}-{event_ts}"                                    # 중복 제거 · 클립 파일 이름용
     out = {
@@ -75,7 +75,7 @@ def to_event(msg: Any, wall_now: float, mono_now: float, thing: str = "elevator_
         "state": msg.state,
         "trigger": "emergency_reset" if prev == "danger" else msg.reason,
         "car": {"moving": ev.get("car") == "moving", "floor": floor},
-        "beam": {"top": "beam_top" in hits, "bottom": "beam_bottom" in hits},
+        "beam": {"broken": any(h.startswith("beam") for h in hits)},
         "vision": {"pose_level": ev.get("pose_level", 0)},
         "action": ACTION[event],
         "v": SCHEMA,
@@ -202,9 +202,9 @@ DEMO = [   # (prev, state, reason, evidence) — 단계가 안 바뀌는 줄은 
     ("DOOR_OPEN", "MONITORING", "door:closed", {"door": "closed", "car": "stopped"}),
     ("MONITORING", "WARNING", "lean", {"door": "closed", "car": "stopped", "warning": ["lean"]}),   # 비전 단독
     ("WARNING", "MONITORING", "tick", {"door": "closed", "car": "stopped"}),
-    ("MONITORING", "SLOW_OBSERVE", "beam_top", {"door": "closed", "car": "moving", "danger": ["beam_top"]}),
-    ("SLOW_OBSERVE", "DANGER_MOVING", "beam_top,vision",
-     {"door": "closed", "car": "moving", "danger": ["beam_top"], "vision_confirm": True, "pose_level": 3}),
+    ("MONITORING", "SLOW_OBSERVE", "beam", {"door": "closed", "car": "moving", "danger": ["beam"]}),
+    ("SLOW_OBSERVE", "DANGER_MOVING", "beam,vision",
+     {"door": "closed", "car": "moving", "danger": ["beam"], "vision_confirm": True, "pose_level": 3}),
     ("DANGER_MOVING", "DOOR_OPEN", "operator_reset", {"door": "open", "car": "stopped"}),
     ("DOOR_OPEN", "FAULT", "vision_timeout", {"door": "open", "car": "stopped", "faults": ["vision_timeout"]}),
     ("FAULT", "DOOR_OPEN", "pose:0", {"door": "open", "car": "stopped"}),
