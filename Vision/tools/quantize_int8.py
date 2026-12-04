@@ -68,7 +68,11 @@ def main():
     from onnxruntime.quantization.shape_inference import quant_pre_process
 
     pre = a.model.replace(".onnx", "_pre.onnx")
-    quant_pre_process(a.model, pre)
+    try:
+        quant_pre_process(a.model, pre)
+    except Exception as e:  # YOLO26 NMS-free head 의 TopK 등은 모양 추론이 안 돼서 실패 → 그 단계만 건너뜀
+        print(f"모양 추론 실패({type(e).__name__}) → skip_symbolic_shape=True 로 다시 시도")
+        quant_pre_process(a.model, pre, skip_symbolic_shape=True)
     out = a.model.replace(".onnx", f"_int8_{a.mode}.onnx")
     if a.mode == "dynamic":
         quantize_dynamic(pre, out, weight_type=QuantType.QUInt8)
