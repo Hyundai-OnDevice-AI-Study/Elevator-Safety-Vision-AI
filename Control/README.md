@@ -1,6 +1,25 @@
-# Control — 센싱·제어 팀 (준비 중)
+# Control — 센싱·제어 팀 (진행 중)
 
 압력 센싱과 엘리베이터(미니어처) 제어를 담당한다. 아직 코드는 없고, 역할 분담과 다른 팀과 주고받을 메시지만 정해져 있다.
+
+## 바로 테스트
+### 하드웨어 없이 전체 흐름 확인 (터미널 2개)
+```
+# 터미널 1: 빔 센서를 키보드로 흉내 (b = broken, u = unbroken, q = 종료)
+python Control/pi/door_control/beam_sensor.py --fake --port 5601
+
+# 터미널 2: 가짜 ESP32와 AI 상태 머신을 함께 실행
+python Control/pi_manual_demo_v5.py --fake --ai --mode auto --beam-udp 5601
+```
+
+### 실제 Pi와 실제 빔 센서
+```
+# 터미널 1: 빔 센서. 손으로 빔을 가렸을 때 broken이 찍히는지 먼저 확인하고, 반대로 나오면 --invert
+python Control/pi/door_control/beam_sensor.py --pin 26 --port 5601
+
+# 터미널 2
+python Control/pi_manual_demo_v5.py --port /dev/ttyUSB0 --ai --mode auto --beam-udp 5601
+```
 
 ## 역할 분담
 

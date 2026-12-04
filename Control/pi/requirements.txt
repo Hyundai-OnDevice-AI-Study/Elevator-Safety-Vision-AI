@@ -1,9 +1,0 @@
-# Control/pi (Raspberry Pi)   pip install -r requirements.txt
-# 시스템 패키지: sudo apt install -y ffmpeg   (clip_recorder 의 mp4 인코딩)
-pyserial>=3.5                    # esp32_bridge
-numpy>=1.24
-opencv-python-headless>=4.8      # clip_recorder (프레임 리사이즈·JPEG)
-awsiotsdk>=1.20                  # cloud_link (IoT Core MQTT)
-boto3>=1.34                      # clip_recorder (S3 업로드)
-requests>=2.31                   # clip_recorder (IoT 자격 증명 공급자)
-pytest>=7

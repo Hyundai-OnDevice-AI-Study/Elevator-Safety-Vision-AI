@@ -24,7 +24,9 @@ PJ1/        프로젝트 관리 문서
 
 ### 환경 설정   
 ```bash
-pip install -r Vision/requirements.txt   
+sudo apt update
+sudo apt install -y ffmpeg swig python3-dev liblgpio-dev
+pip install -r requirements.txt   
 ```
 
 영상 하나를 골라 **비전 → 해석 → 상태 머신**을 한 번에 돌리고, 화면에 결과를 겹쳐 본다.
