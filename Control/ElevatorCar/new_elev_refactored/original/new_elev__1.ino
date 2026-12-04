@@ -44,10 +44,10 @@ const int MOTOR1_NEG = 16;
 const int MOTOR2_POS = 14;
 const int MOTOR2_NEG = 17;
 
-const int PIN_SERVO   = 18;
-const int PIN_SELECT  = 35;
+const int PIN_SERVO = 18;
+const int PIN_SELECT = 35;
 const int PIN_EXECUTE = 34;
-const int PIN_ADC     = 32;
+const int PIN_ADC = 32;
 
 const int MOTOR_FREQ = 500;
 const int SERVO_FREQ = 50;
@@ -59,14 +59,14 @@ const int MAX_DUTY = 1023;
 // ==================================================
 
 const int MIN_FLOOR = 1;
-const int MAX_FLOOR = 5;
+const int MAX_FLOOR = 3;
 
-const int FLOOR_THRESHOLD = 200;     // adc < this  : on a floor marker
-const int FLOOR_RELEASE = 250;       // adc >= this : left the marker
+const int FLOOR_THRESHOLD = 200; // adc < this  : on a floor marker
+const int FLOOR_RELEASE = 250;   // adc >= this : left the marker
 
-const int NORMAL_SPEED = 600;
-const int WARNING_SPEED = 400;       // PROTOCOL "SLOW_SPEED"
-const int RESCUE_SPEED = 600;
+const int NORMAL_SPEED = 700;
+const int WARNING_SPEED = 400; // PROTOCOL "SLOW_SPEED"
+const int RESCUE_SPEED = 500;
 
 const int OPEN_ANGLE = 178;
 const int CLOSE_ANGLE = 2;
@@ -77,9 +77,9 @@ const unsigned long DOOR_OPEN_MS = 500;
 const unsigned long DOOR_CLOSE_MS = 500;
 const unsigned long DOOR_HOLD_MS = 2000;
 
-const unsigned long TRIP_TIMEOUT_MS = 15000;     // doubled for a slowed trip
-const unsigned long RESCUE_TIMEOUT_MS = 8000;
-const unsigned long RESCUE_WAIT_MS = 500;        // pause after the stop before reversing
+const unsigned long TRIP_TIMEOUT_MS = 15000; // doubled for a slowed trip
+const unsigned long RESCUE_TIMEOUT_MS = 15000;
+const unsigned long RESCUE_WAIT_MS = 500; // pause after the stop before reversing
 
 const unsigned long HB_PERIOD_MS = 200;
 const unsigned long PI_TIMEOUT_MS = 600;
@@ -91,32 +91,37 @@ const unsigned long ADC_SAMPLE_MS = 10;
 // 3. State Definitions
 // ==================================================
 
-enum class PiState {         // st received from the Pi
+enum class PiState
+{ // st received from the Pi
     NORMAL,
     WARNING,
     DANGER
 };
 
-enum class MotionState {
+enum class MotionState
+{
     STOPPED,
     UP,
     DOWN
 };
 
-enum class DoorState {
+enum class DoorState
+{
     CLOSED,
-    OPENING,                 // not reported (PROTOCOL: open = fully open)
+    OPENING, // not reported (PROTOCOL: open = fully open)
     OPEN,
     CLOSING
 };
 
-enum class RescueState {
+enum class RescueState
+{
     IDLE,
-    WAITING,                 // stopped, waiting RESCUE_WAIT_MS
-    RETURNING                // moving back / opening the door at the departure floor
+    WAITING,  // stopped, waiting RESCUE_WAIT_MS
+    RETURNING // moving back / opening the door at the departure floor
 };
 
-enum class RampState {
+enum class RampState
+{
     IDLE,
     RUNNING
 };
@@ -133,7 +138,7 @@ RampState rampState = RampState::IDLE;
 
 int currentFloor = 1;
 int targetFloor = 1;
-int startFloor = 1;          // departure floor of the current / last trip
+int startFloor = 1; // departure floor of the current / last trip
 
 int lastDir = 0;
 int rescueDir = 0;
@@ -142,9 +147,9 @@ int currentSpeed = 0;
 int targetSpeed = 0;
 int rampStartSpeed = 0;
 
-bool es = false;             // emergency stop latch (released when st leaves danger)
-bool fault = false;          // latched until reboot
-bool slowTrip = false;       // this trip continues at WARNING_SPEED
+bool es = false;       // emergency stop latch (released when st leaves danger)
+bool fault = false;    // latched until reboot
+bool slowTrip = false; // this trip continues at WARNING_SPEED
 
 bool piAlive = false;
 
@@ -178,27 +183,30 @@ const char *reportedCar = "";
 // 5. Button Structure
 // ==================================================
 
-struct Button {
+struct Button
+{
     int pin;
     bool raw;
     bool stable;
     unsigned long changedAt;
 };
 
-Button selectButton = { PIN_SELECT, false, false, 0 };
-Button executeButton = { PIN_EXECUTE, false, false, 0 };
+Button selectButton = {PIN_SELECT, false, false, 0};
+Button executeButton = {PIN_EXECUTE, false, false, 0};
 
 // ==================================================
 // 6. Serial Output
 // ==================================================
 
-void sendJSON(JsonDocument &doc) {
+void sendJSON(JsonDocument &doc)
+{
 
     char buf[160];
 
     size_t n = serializeJson(doc, buf, sizeof(buf));
 
-    if (n == 0 || n >= sizeof(buf) - 1) {
+    if (n == 0 || n >= sizeof(buf) - 1)
+    {
         Serial.println("# tx too long");
         return;
     }
@@ -206,7 +214,8 @@ void sendJSON(JsonDocument &doc) {
     Serial.println(buf);
 }
 
-void sendKind(const char *kind, const char *value) {
+void sendKind(const char *kind, const char *value)
+{
 
     JsonDocument doc;
 
@@ -217,7 +226,8 @@ void sendKind(const char *kind, const char *value) {
 }
 
 // Debug line. Always starts with '#'.
-void logLine(const char *fmt, ...) {
+void logLine(const char *fmt, ...)
+{
 
     char buf[120];
 
@@ -230,7 +240,8 @@ void logLine(const char *fmt, ...) {
     Serial.println(buf);
 }
 
-void sendHeartbeat() {
+void sendHeartbeat()
+{
 
     JsonDocument doc;
 
@@ -242,9 +253,11 @@ void sendHeartbeat() {
     sendJSON(doc);
 }
 
-void updateHeartbeat(unsigned long now) {
+void updateHeartbeat(unsigned long now)
+{
 
-    if (now - lastHbTx >= HB_PERIOD_MS) {
+    if (now - lastHbTx >= HB_PERIOD_MS)
+    {
         lastHbTx = now;
         sendHeartbeat();
     }
@@ -254,43 +267,55 @@ void updateHeartbeat(unsigned long now) {
 // 7. State Reporting
 // ==================================================
 
-const char *doorValue() {
+const char *doorValue()
+{
 
-    switch (doorState) {
-        case DoorState::OPEN:    return "open";
-        case DoorState::CLOSING: return "closing";
-        case DoorState::CLOSED:  return "closed";
-        default:                 return nullptr;     // OPENING: keep last report
+    switch (doorState)
+    {
+    case DoorState::OPEN:
+        return "open";
+    case DoorState::CLOSING:
+        return "closing";
+    case DoorState::CLOSED:
+        return "closed";
+    default:
+        return nullptr; // OPENING: keep last report
     }
 }
 
-const char *carValue() {
+const char *carValue()
+{
 
     return motionState == MotionState::STOPPED ? "stopped" : "moving";
 }
 
-void reportDoor() {
+void reportDoor()
+{
 
     const char *v = doorValue();
 
-    if (v == nullptr || !strcmp(v, reportedDoor)) return;
+    if (v == nullptr || !strcmp(v, reportedDoor))
+        return;
 
     reportedDoor = v;
     sendKind("door", v);
 }
 
-void reportCar() {
+void reportCar()
+{
 
     const char *v = carValue();
 
-    if (!strcmp(v, reportedCar)) return;
+    if (!strcmp(v, reportedCar))
+        return;
 
     reportedCar = v;
     sendKind("car", v);
 }
 
 // Boot / Pi reconnect: send the current door and car again.
-void resendState() {
+void resendState()
+{
 
     reportedDoor = "";
     reportedCar = "";
@@ -304,39 +329,55 @@ void resendState() {
 // 8. State Condition Functions
 // ==================================================
 
-bool isMoving() {
+bool isMoving()
+{
     return motionState != MotionState::STOPPED;
 }
 
-bool isRescuing() {
+bool isRescuing()
+{
     return rescueState != RescueState::IDLE;
 }
 
-bool isNormalTrip() {
+bool isNormalTrip()
+{
     return isMoving() && !isRescuing();
 }
 
-bool piOK() {
+bool piOK()
+{
     return HW_TEST_MODE || piAlive;
 }
 
-bool markerNow() {
+bool markerNow()
+{
     return analogRead(PIN_ADC) < FLOOR_THRESHOLD;
 }
 
 // nullptr if a departure is allowed, otherwise the reason (debug only).
-const char *departBlockReason() {
+const char *departBlockReason()
+{
 
-    if (es)                           return "es";
-    if (fault)                        return "fault";
-    if (!hardwareReady)               return "hardware";
-    if (!piOK())                      return "no_pi";
-    if (piState == PiState::DANGER)   return "st_danger";
-    if (isRescuing())                 return "rescuing";
-    if (isMoving())                   return "moving";
-    if (!positionValid)               return "position";
-    if (!atFloor || !markerNow())     return "not_at_floor";
-    if (doorState != DoorState::CLOSED) return "door";
+    if (es)
+        return "es";
+    if (fault)
+        return "fault";
+    if (!hardwareReady)
+        return "hardware";
+    if (!piOK())
+        return "no_pi";
+    if (piState == PiState::DANGER)
+        return "st_danger";
+    if (isRescuing())
+        return "rescuing";
+    if (isMoving())
+        return "moving";
+    if (!positionValid)
+        return "position";
+    if (!atFloor || !markerNow())
+        return "not_at_floor";
+    if (doorState != DoorState::CLOSED)
+        return "door";
 
     return nullptr;
 }
@@ -345,18 +386,22 @@ const char *departBlockReason() {
 // 9. State Transition Functions
 // ==================================================
 
-void setMotion(MotionState state) {
+void setMotion(MotionState state)
+{
 
-    if (motionState == state) return;
+    if (motionState == state)
+        return;
 
     motionState = state;
 
     reportCar();
 }
 
-void setDoor(DoorState state) {
+void setDoor(DoorState state)
+{
 
-    if (doorState == state) return;
+    if (doorState == state)
+        return;
 
     doorState = state;
     doorStateSince = millis();
@@ -364,7 +409,8 @@ void setDoor(DoorState state) {
     reportDoor();
 }
 
-void setRescue(RescueState state) {
+void setRescue(RescueState state)
+{
 
     rescueState = state;
     rescueStateSince = millis();
@@ -374,9 +420,11 @@ void setRescue(RescueState state) {
 // 10. NVS Floor Storage
 // ==================================================
 
-bool saveFloor(int floor) {
+bool saveFloor(int floor)
+{
 
-    if (!prefsReady) return false;
+    if (!prefsReady)
+        return false;
 
     return prefs.putInt("floor", floor) > 0;
 }
@@ -385,20 +433,25 @@ bool saveFloor(int floor) {
 // 11. Motor / Servo Hardware Control
 // ==================================================
 
-void control_motor(int positive, int negative, int speed) {
+void control_motor(int positive, int negative, int speed)
+{
 
     speed = constrain(speed, -MAX_DUTY, MAX_DUTY);
 
-    if (speed >= 0) {
+    if (speed >= 0)
+    {
         ledcWrite(negative, 0);
         ledcWrite(positive, speed);
-    } else {
+    }
+    else
+    {
         ledcWrite(positive, 0);
         ledcWrite(negative, -speed);
     }
 }
 
-void servo_write_deg(int deg) {
+void servo_write_deg(int deg)
+{
 
     deg = constrain(deg, 0, 180);
 
@@ -407,7 +460,8 @@ void servo_write_deg(int deg) {
     ledcWrite(PIN_SERVO, duty);
 }
 
-void stopMotor() {
+void stopMotor()
+{
 
     control_motor(MOTOR1_POS, MOTOR1_NEG, 0);
     control_motor(MOTOR2_POS, MOTOR2_NEG, 0);
@@ -426,72 +480,81 @@ void stopMotor() {
 // 12. Door Control
 // ==================================================
 
-bool canOpenDoor() {
+bool canOpenDoor()
+{
 
-    return !isMoving()
-        && positionValid
-        && atFloor
-        && hardwareReady
-        && markerNow();
+    return !isMoving() && positionValid && atFloor && hardwareReady && markerNow();
 }
 
-void requestDoorOpen() {
+void requestDoorOpen()
+{
 
-    if (!canOpenDoor()) return;
+    if (!canOpenDoor())
+        return;
 
-    if (doorState == DoorState::OPEN || doorState == DoorState::OPENING) return;
+    if (doorState == DoorState::OPEN || doorState == DoorState::OPENING)
+        return;
 
     servo_write_deg(OPEN_ANGLE);
 
     setDoor(DoorState::OPENING);
 }
 
-void requestDoorClose() {
+void requestDoorClose()
+{
 
     // es latch: keep the door open until the emergency reset.
-    if (es || fault || isMoving()) return;
+    if (es || fault || isMoving())
+        return;
 
-    if (doorState != DoorState::OPEN) return;
+    if (doorState != DoorState::OPEN)
+        return;
 
     servo_write_deg(CLOSE_ANGLE);
 
     setDoor(DoorState::CLOSING);
 }
 
-void updateDoor(unsigned long now) {
+void updateDoor(unsigned long now)
+{
 
-    switch (doorState) {
+    switch (doorState)
+    {
 
-        case DoorState::OPENING:
+    case DoorState::OPENING:
 
-            if (now - doorStateSince >= DOOR_OPEN_MS) {
-                setDoor(DoorState::OPEN);
-            }
+        if (now - doorStateSince >= DOOR_OPEN_MS)
+        {
+            setDoor(DoorState::OPEN);
+        }
+        break;
+
+    case DoorState::OPEN:
+
+        // PROTOCOL 5: automatic door close continues without the Pi.
+        if (now - doorStateSince >= DOOR_HOLD_MS)
+        {
+            requestDoorClose();
+        }
+        break;
+
+    case DoorState::CLOSING:
+
+        if ((es || fault) && canOpenDoor())
+        {
+            servo_write_deg(OPEN_ANGLE);
+            setDoor(DoorState::OPENING);
             break;
+        }
 
-        case DoorState::OPEN:
+        if (now - doorStateSince >= DOOR_CLOSE_MS)
+        {
+            setDoor(DoorState::CLOSED);
+        }
+        break;
 
-            // PROTOCOL 5: automatic door close continues without the Pi.
-            if (now - doorStateSince >= DOOR_HOLD_MS) {
-                requestDoorClose();
-            }
-            break;
-
-        case DoorState::CLOSING:
-
-            if ((es || fault) && canOpenDoor()) {
-                servo_write_deg(OPEN_ANGLE);
-                setDoor(DoorState::OPENING);
-                break;
-            }
-
-            if (now - doorStateSince >= DOOR_CLOSE_MS) {
-                setDoor(DoorState::CLOSED);
-            }
-            break;
-
-        case DoorState::CLOSED:
-            break;
+    case DoorState::CLOSED:
+        break;
     }
 }
 
@@ -499,23 +562,29 @@ void updateDoor(unsigned long now) {
 // 13. Fault Handling
 // ==================================================
 
-void enterFault(const char *reason) {
+void enterFault(const char *reason)
+{
 
     bool wasMoving = isMoving();
 
     stopMotor();
 
-    if (wasMoving) positionValid = false;
+    if (wasMoving)
+        positionValid = false;
 
-    if (isRescuing()) {
+    if (isRescuing())
+    {
         setRescue(RescueState::IDLE);
         sendKind("rescue", "failed");
     }
 
-    if (!fault) {
+    if (!fault)
+    {
         fault = true;
         sendKind("fault", reason);
-    } else {
+    }
+    else
+    {
         logLine("fault again: %s", reason);
     }
 }
@@ -524,9 +593,11 @@ void enterFault(const char *reason) {
 // 14. PWM Ramp (warning slow-down)
 // ==================================================
 
-void beginRamp(int speed, unsigned long now) {
+void beginRamp(int speed, unsigned long now)
+{
 
-    if (currentSpeed == speed) {
+    if (currentSpeed == speed)
+    {
         targetSpeed = speed;
         rampState = RampState::IDLE;
         return;
@@ -538,37 +609,42 @@ void beginRamp(int speed, unsigned long now) {
     rampState = RampState::RUNNING;
 }
 
-void updateRamp(unsigned long now) {
+void updateRamp(unsigned long now)
+{
 
-    if (rampState == RampState::IDLE) return;
+    if (rampState == RampState::IDLE)
+        return;
 
     unsigned long elapsed = now - rampStart;
 
-    if (elapsed >= RAMP_MS) {
+    if (elapsed >= RAMP_MS)
+    {
         currentSpeed = targetSpeed;
         rampState = RampState::IDLE;
         logLine("ramp done pwm=%d", currentSpeed);
         return;
     }
 
-    currentSpeed = rampStartSpeed
-        + (int32_t)(targetSpeed - rampStartSpeed)
-        * (int32_t)elapsed
-        / (int32_t)RAMP_MS;
+    currentSpeed = rampStartSpeed + (int32_t)(targetSpeed - rampStartSpeed) * (int32_t)elapsed / (int32_t)RAMP_MS;
 }
 
 // ==================================================
 // 15. Normal Movement
 // ==================================================
 
-void startMovement(int dir, unsigned long now) {
+void startMovement(int dir, unsigned long now)
+{
 
-    if (departBlockReason() != nullptr) return;
+    if (departBlockReason() != nullptr)
+        return;
 
-    if (dir != 1 && dir != -1) return;
+    if (dir != 1 && dir != -1)
+        return;
 
-    if (dir > 0 && currentFloor >= MAX_FLOOR) return;
-    if (dir < 0 && currentFloor <= MIN_FLOOR) return;
+    if (dir > 0 && currentFloor >= MAX_FLOOR)
+        return;
+    if (dir < 0 && currentFloor <= MIN_FLOOR)
+        return;
 
     startFloor = currentFloor;
     lastDir = dir;
@@ -589,35 +665,38 @@ void startMovement(int dir, unsigned long now) {
 // 16. Emergency Stop + Rescue Start
 // ==================================================
 
-void emergencyStop(unsigned long now) {
+void emergencyStop(unsigned long now)
+{
 
     int adc = analogRead(PIN_ADC);
 
     // Stored marker state and the current ADC reading disagree,
     // or the reading is inside the hysteresis band.
     bool markerMismatch =
-        (atFloor && adc >= FLOOR_RELEASE)
-        || (!atFloor && adc < FLOOR_THRESHOLD);
+        (atFloor && adc >= FLOOR_RELEASE) || (!atFloor && adc < FLOOR_THRESHOLD);
 
     bool markerAmbiguous =
         adc >= FLOOR_THRESHOLD && adc < FLOOR_RELEASE;
 
-    stopMotor();                       // reports car stopped
+    stopMotor(); // reports car stopped
 
     es = true;
 
     logLine("EMERGENCY STOP fl=%d start=%d adc=%d", currentFloor, startFloor, adc);
+    delay(100);
 
     sendKind("rescue", "start");
     setRescue(RescueState::WAITING);
 
-    if (markerMismatch || markerAmbiguous) {
+    if (markerMismatch || markerAmbiguous)
+    {
         positionValid = false;
         enterFault("uncertain_position");
         return;
     }
 
-    if (fault || !positionValid) {
+    if (fault || !positionValid)
+    {
         enterFault("rescue_not_ready");
         return;
     }
@@ -627,31 +706,38 @@ void emergencyStop(unsigned long now) {
 // 17. Rescue State Machine
 // ==================================================
 
-void finishRescue() {
+void finishRescue()
+{
 
     setRescue(RescueState::IDLE);
     sendKind("rescue", "done");
 }
 
-void updateRescue(unsigned long now) {
+void updateRescue(unsigned long now)
+{
 
     // ----------------------------------------------
     // WAITING
     // ----------------------------------------------
 
-    if (rescueState == RescueState::WAITING) {
+    if (rescueState == RescueState::WAITING)
+    {
 
-        if (fault || !positionValid) {
+        if (fault || !positionValid)
+        {
             enterFault("rescue_not_allowed");
             return;
         }
 
-        if (now - rescueStateSince < RESCUE_WAIT_MS) return;
+        if (now - rescueStateSince < RESCUE_WAIT_MS)
+            return;
 
         // Still on the departure floor marker: only open the door.
-        if (atFloor && currentFloor == startFloor) {
+        if (atFloor && currentFloor == startFloor)
+        {
 
-            if (!canOpenDoor()) {
+            if (!canOpenDoor())
+            {
                 enterFault("invalid_door_position");
                 return;
             }
@@ -661,20 +747,27 @@ void updateRescue(unsigned long now) {
             return;
         }
 
-        if (doorState != DoorState::CLOSED) {
+        if (doorState != DoorState::CLOSED)
+        {
             enterFault("door_not_closed");
             return;
         }
 
-        if (currentFloor > startFloor) {
+        if (currentFloor > startFloor)
+        {
             rescueDir = -1;
-        } else if (currentFloor < startFloor) {
+        }
+        else if (currentFloor < startFloor)
+        {
             rescueDir = 1;
-        } else {
-            rescueDir = -lastDir;      // between startFloor and the next floor
+        }
+        else
+        {
+            rescueDir = -lastDir; // between startFloor and the next floor
         }
 
-        if (rescueDir != 1 && rescueDir != -1) {
+        if (rescueDir != 1 && rescueDir != -1)
+        {
             enterFault("unknown_direction");
             return;
         }
@@ -700,28 +793,34 @@ void updateRescue(unsigned long now) {
     // RETURNING
     // ----------------------------------------------
 
-    if (rescueState != RescueState::RETURNING) return;
+    if (rescueState != RescueState::RETURNING)
+        return;
 
-    if (fault || !positionValid) {
+    if (fault || !positionValid)
+    {
         enterFault("rescue_interrupted");
         return;
     }
 
-    if (now - rescueStateSince >= RESCUE_TIMEOUT_MS) {
+    if (now - rescueStateSince >= RESCUE_TIMEOUT_MS)
+    {
         enterFault("rescue_timeout");
         return;
     }
 
-    if (isMoving()) return;
+    if (isMoving())
+        return;
 
-    if (!atFloor || currentFloor != startFloor) {
+    if (!atFloor || currentFloor != startFloor)
+    {
         enterFault("invalid_rescue_position");
         return;
     }
 
     requestDoorOpen();
 
-    if (doorState == DoorState::OPEN) {
+    if (doorState == DoorState::OPEN)
+    {
         finishRescue();
     }
 }
@@ -730,36 +829,41 @@ void updateRescue(unsigned long now) {
 // 18. Pi State (st) Handling — level based
 // ==================================================
 
-void updateSafety(unsigned long now) {
+void updateSafety(unsigned long now)
+{
 
     // DANGER while moving on a normal trip -> emergency stop.
     // Ignored while es is latched / rescue is running.
-    if (piState == PiState::DANGER) {
-        if (isNormalTrip() && !es) {
+    if (piState == PiState::DANGER)
+    {
+        if (isNormalTrip() && !es)
+        {
             emergencyStop(now);
         }
         return;
     }
 
     // WARNING while moving -> rest of this trip at WARNING_SPEED.
-    if (piState == PiState::WARNING && isNormalTrip() && !slowTrip) {
+    if (piState == PiState::WARNING && isNormalTrip() && !slowTrip)
+    {
 
         slowTrip = true;
 
         int dir = motionState == MotionState::UP ? 1 : -1;
 
         beginRamp(dir * WARNING_SPEED, now);
-
         logLine("slow down");
     }
 
     // st left danger -> emergency reset (after the rescue has finished).
-    if (es && !isRescuing()) {
+    if (es && !isRescuing())
+    {
 
         es = false;
 
-        if (doorState == DoorState::OPEN) {
-            doorStateSince = now;      // close after the normal hold time
+        if (doorState == DoorState::OPEN)
+        {
+            doorStateSince = now; // close after the normal hold time
         }
 
         logLine("emergency reset");
@@ -770,9 +874,11 @@ void updateSafety(unsigned long now) {
 // 19. Background Floor Sensor
 // ==================================================
 
-void updateFloorSensor(unsigned long now) {
+void updateFloorSensor(unsigned long now)
+{
 
-    if (now - lastAdcSample < ADC_SAMPLE_MS) return;
+    if (now - lastAdcSample < ADC_SAMPLE_MS)
+        return;
 
     lastAdcSample = now;
 
@@ -780,16 +886,21 @@ void updateFloorSensor(unsigned long now) {
 
     bool prevAtFloor = atFloor;
 
-    if (adc < FLOOR_THRESHOLD) {
+    if (adc < FLOOR_THRESHOLD)
+    {
         atFloor = true;
-    } else if (adc >= FLOOR_RELEASE) {
+    }
+    else if (adc >= FLOOR_RELEASE)
+    {
         atFloor = false;
     }
 
     // Count a floor only on the rising edge while moving.
-    if (prevAtFloor || !atFloor) return;
+    if (prevAtFloor || !atFloor)
+        return;
 
-    if (!isMoving()) return;
+    if (!isMoving())
+        return;
 
     int dir = motionState == MotionState::UP ? 1 : -1;
 
@@ -797,13 +908,17 @@ void updateFloorSensor(unsigned long now) {
 
     int nextFloor = currentFloor;
 
-    if (rescuing && rescueFirstFloor) {
+    if (rescuing && rescueFirstFloor)
+    {
         rescueFirstFloor = false;
-    } else {
+    }
+    else
+    {
         nextFloor += dir;
     }
 
-    if (nextFloor < MIN_FLOOR || nextFloor > MAX_FLOOR) {
+    if (nextFloor < MIN_FLOOR || nextFloor > MAX_FLOOR)
+    {
         positionValid = false;
         enterFault("floor_out_of_range");
         return;
@@ -812,13 +927,15 @@ void updateFloorSensor(unsigned long now) {
     currentFloor = nextFloor;
 
     bool arrived = rescuing
-        ? currentFloor == startFloor
-        : currentFloor == targetFloor;
+                       ? currentFloor == startFloor
+                       : currentFloor == targetFloor;
 
     // Stop before the NVS write.
-    if (arrived) stopMotor();
+    if (arrived)
+        stopMotor();
 
-    if (!saveFloor(currentFloor)) {
+    if (!saveFloor(currentFloor))
+    {
         positionValid = false;
         enterFault("floor_save_failed");
         return;
@@ -826,19 +943,22 @@ void updateFloorSensor(unsigned long now) {
 
     logLine("floor %d", currentFloor);
 
-    if (arrived) requestDoorOpen();
+    if (arrived)
+        requestDoorOpen();
 }
 
 // ==================================================
 // 20. Timeout Monitoring
 // ==================================================
 
-void checkTimeout(unsigned long now) {
+void checkTimeout(unsigned long now)
+{
 
     // Pi heartbeat (PROTOCOL 5)
     // Stopped: departures blocked. Moving: this trip is finished normally.
     // es latch is kept while the Pi is away.
-    if (piAlive && now - lastPiHb >= PI_TIMEOUT_MS) {
+    if (piAlive && now - lastPiHb >= PI_TIMEOUT_MS)
+    {
 
         piAlive = false;
 
@@ -846,11 +966,13 @@ void checkTimeout(unsigned long now) {
     }
 
     // Normal / slowed trip
-    if (isNormalTrip()) {
+    if (isNormalTrip())
+    {
 
         unsigned long limit = slowTrip ? TRIP_TIMEOUT_MS * 2 : TRIP_TIMEOUT_MS;
 
-        if (now - motionStart >= limit) {
+        if (now - motionStart >= limit)
+        {
             enterFault("motor_timeout");
         }
     }
@@ -860,20 +982,19 @@ void checkTimeout(unsigned long now) {
 // 21. Motor Output Update
 // ==================================================
 
-void updateMotor(unsigned long now) {
+void updateMotor(unsigned long now)
+{
 
-    if (!isMoving()) return;
+    if (!isMoving())
+        return;
 
     bool rescuing = rescueState == RescueState::RETURNING;
 
     bool allowed =
-        hardwareReady
-        && positionValid
-        && !fault
-        && doorState == DoorState::CLOSED
-        && (!es || rescuing);
+        hardwareReady && positionValid && !fault && doorState == DoorState::CLOSED && (!es || rescuing);
 
-    if (!allowed) {
+    if (!allowed)
+    {
         enterFault("motor_interlock");
         return;
     }
@@ -887,16 +1008,19 @@ void updateMotor(unsigned long now) {
 // 22. Buttons
 // ==================================================
 
-bool buttonPressed(Button &button, unsigned long now) {
+bool buttonPressed(Button &button, unsigned long now)
+{
 
     bool raw = digitalRead(button.pin) == HIGH;
 
-    if (raw != button.raw) {
+    if (raw != button.raw)
+    {
         button.raw = raw;
         button.changedAt = now;
     }
 
-    if (raw != button.stable && now - button.changedAt >= BUTTON_DEBOUNCE_MS) {
+    if (raw != button.stable && now - button.changedAt >= BUTTON_DEBOUNCE_MS)
+    {
         button.stable = raw;
         return button.stable;
     }
@@ -904,35 +1028,43 @@ bool buttonPressed(Button &button, unsigned long now) {
     return false;
 }
 
-void updateButtons(unsigned long now) {
+void updateButtons(unsigned long now)
+{
 
     bool selectPressed = buttonPressed(selectButton, now);
     bool executePressed = buttonPressed(executeButton, now);
 
-    if (isMoving() || isRescuing() || es || fault) {
-        if (selectPressed || executePressed) logLine("button ignored");
+    if (isMoving() || isRescuing() || es || fault)
+    {
+        if (selectPressed || executePressed)
+            logLine("button ignored");
         return;
     }
 
-    if (selectPressed) {
+    if (selectPressed)
+    {
 
         targetFloor++;
 
-        if (targetFloor > MAX_FLOOR) targetFloor = MIN_FLOOR;
+        if (targetFloor > MAX_FLOOR)
+            targetFloor = MIN_FLOOR;
 
         logLine("target %d", targetFloor);
     }
 
-    if (!executePressed) return;
+    if (!executePressed)
+        return;
 
-    if (targetFloor == currentFloor) {
+    if (targetFloor == currentFloor)
+    {
         requestDoorOpen();
         return;
     }
 
     const char *why = departBlockReason();
 
-    if (why != nullptr) {
+    if (why != nullptr)
+    {
         logLine("departure blocked: %s", why);
         return;
     }
@@ -952,31 +1084,44 @@ void updateButtons(unsigned long now) {
 //   A cleared fault is reported as {"kind":"fault","value":"clear"}.
 // ==================================================
 
-const char *setFloorBlockReason(int floor) {
+const char *setFloorBlockReason(int floor)
+{
 
-    if (floor < MIN_FLOOR || floor > MAX_FLOOR) return "range";
-    if (isMoving())                             return "moving";
-    if (isRescuing())                           return "rescuing";
-    if (!prefsReady)                            return "nvs";
-    if (!markerNow())                           return "not_at_marker";
+    if (floor < MIN_FLOOR || floor > MAX_FLOOR)
+        return "range";
+    if (isMoving())
+        return "moving";
+    if (isRescuing())
+        return "rescuing";
+    if (!prefsReady)
+        return "nvs";
+    if (!markerNow())
+        return "not_at_marker";
 
     return nullptr;
 }
 
-const char *resetBlockReason() {
+const char *resetBlockReason()
+{
 
-    if (isMoving())                     return "moving";
-    if (isRescuing())                   return "rescuing";
-    if (piState == PiState::DANGER)     return "st_danger";
-    if (!hardwareReady)                 return "hardware";
+    if (isMoving())
+        return "moving";
+    if (isRescuing())
+        return "rescuing";
+    if (piState == PiState::DANGER)
+        return "st_danger";
+    if (!hardwareReady)
+        return "hardware";
 
     // A fault may only be cleared with a known position.
-    if (fault && !(positionValid && markerNow())) return "position(set_floor first)";
+    if (fault && !(positionValid && markerNow()))
+        return "position(set_floor first)";
 
     return nullptr;
 }
 
-void handleCommand(JsonDocument &doc, unsigned long now) {
+void handleCommand(JsonDocument &doc, unsigned long now)
+{
 
     const char *cmd = doc["cmd"];
 
@@ -984,9 +1129,11 @@ void handleCommand(JsonDocument &doc, unsigned long now) {
     // set_floor
     // ----------------------------------------------
 
-    if (!strcmp(cmd, "set_floor")) {
+    if (!strcmp(cmd, "set_floor"))
+    {
 
-        if (!doc["fl"].is<int>()) {
+        if (!doc["fl"].is<int>())
+        {
             logLine("set_floor rejected: bad_fl");
             return;
         }
@@ -995,12 +1142,14 @@ void handleCommand(JsonDocument &doc, unsigned long now) {
 
         const char *why = setFloorBlockReason(floor);
 
-        if (why != nullptr) {
+        if (why != nullptr)
+        {
             logLine("set_floor rejected: %s", why);
             return;
         }
 
-        if (!saveFloor(floor)) {
+        if (!saveFloor(floor))
+        {
             logLine("set_floor rejected: nvs_save");
             return;
         }
@@ -1014,7 +1163,7 @@ void handleCommand(JsonDocument &doc, unsigned long now) {
 
         logLine("set_floor ok fl=%d", floor);
 
-        sendHeartbeat();               // fl updated right away
+        sendHeartbeat(); // fl updated right away
         return;
     }
 
@@ -1022,11 +1171,13 @@ void handleCommand(JsonDocument &doc, unsigned long now) {
     // reset
     // ----------------------------------------------
 
-    if (!strcmp(cmd, "reset")) {
+    if (!strcmp(cmd, "reset"))
+    {
 
         const char *why = resetBlockReason();
 
-        if (why != nullptr) {
+        if (why != nullptr)
+        {
             logLine("reset rejected: %s", why);
             return;
         }
@@ -1046,11 +1197,13 @@ void handleCommand(JsonDocument &doc, unsigned long now) {
         rescueDir = 0;
         rescueFirstFloor = false;
 
-        if (doorState == DoorState::OPEN) {
-            doorStateSince = now;      // close after the normal hold time
+        if (doorState == DoorState::OPEN)
+        {
+            doorStateSince = now; // close after the normal hold time
         }
 
-        if (hadFault) sendKind("fault", "clear");
+        if (hadFault)
+            sendKind("fault", "clear");
 
         logLine("reset ok (es=%d fault=%d) fl=%d", hadEs ? 1 : 0, hadFault ? 1 : 0, currentFloor);
         return;
@@ -1063,28 +1216,33 @@ void handleCommand(JsonDocument &doc, unsigned long now) {
 // 24. Pi Line Handler
 // ==================================================
 
-void handleLine(char *line, unsigned long now) {
+void handleLine(char *line, unsigned long now)
+{
 
     JsonDocument doc;
 
-    if (deserializeJson(doc, line)) {
+    if (deserializeJson(doc, line))
+    {
         logLine("bad line");
         return;
     }
 
-    if (doc["cmd"].is<const char *>()) {
+    if (doc["cmd"].is<const char *>())
+    {
         handleCommand(doc, now);
         return;
     }
 
-    if (!doc["hb"].is<long>()) {
+    if (!doc["hb"].is<long>())
+    {
         logLine("unknown line");
         return;
     }
 
     lastPiHb = now;
 
-    if (!piAlive) {
+    if (!piAlive)
+    {
         piAlive = true;
         logLine("pi back");
         resendState();
@@ -1092,17 +1250,25 @@ void handleLine(char *line, unsigned long now) {
 
     // A heartbeat without st only keeps the link alive.
     // Never treat a missing st as "normal" (that would release es).
-    if (!doc["st"].is<const char *>()) return;
+    if (!doc["st"].is<const char *>())
+        return;
 
     const char *st = doc["st"];
 
-    if (!strcmp(st, "normal")) {
+    if (!strcmp(st, "normal"))
+    {
         piState = PiState::NORMAL;
-    } else if (!strcmp(st, "warning")) {
+    }
+    else if (!strcmp(st, "warning"))
+    {
         piState = PiState::WARNING;
-    } else if (!strcmp(st, "danger")) {
+    }
+    else if (!strcmp(st, "danger"))
+    {
         piState = PiState::DANGER;
-    } else {
+    }
+    else
+    {
         logLine("bad st");
         return;
     }
@@ -1111,29 +1277,37 @@ void handleLine(char *line, unsigned long now) {
     updateSafety(now);
 }
 
-void serviceSerial() {
+void serviceSerial()
+{
 
     int budget = 256;
 
-    while (Serial.available() && budget-- > 0) {
+    while (Serial.available() && budget-- > 0)
+    {
 
         char c = Serial.read();
 
-        if (c == '\n' || c == '\r') {
+        if (c == '\n' || c == '\r')
+        {
 
-            if (!discardLine && rxLen > 0) {
+            if (!discardLine && rxLen > 0)
+            {
                 rxBuf[rxLen] = '\0';
                 handleLine(rxBuf, millis());
             }
 
             rxLen = 0;
             discardLine = false;
+        }
+        else if (!discardLine)
+        {
 
-        } else if (!discardLine) {
-
-            if (rxLen < sizeof(rxBuf) - 1) {
+            if (rxLen < sizeof(rxBuf) - 1)
+            {
                 rxBuf[rxLen++] = c;
-            } else {
+            }
+            else
+            {
                 rxLen = 0;
                 discardLine = true;
                 logLine("line too long");
@@ -1146,7 +1320,8 @@ void serviceSerial() {
 // 25. Setup
 // ==================================================
 
-void setup() {
+void setup()
+{
 
     Serial.begin(115200);
 
@@ -1169,7 +1344,8 @@ void setup() {
 
     prefsReady = prefs.begin("elevator", false);
 
-    if (prefsReady) {
+    if (prefsReady)
+    {
         currentFloor = prefs.getInt("floor", MIN_FLOOR);
     }
 
@@ -1184,7 +1360,8 @@ void setup() {
 
     hardwareReady = pwmOK && prefsReady;
 
-    if (hardwareReady) servo_write_deg(CLOSE_ANGLE);
+    if (hardwareReady)
+        servo_write_deg(CLOSE_ANGLE);
 
     doorState = DoorState::CLOSING;
     doorStateSince = millis();
@@ -1213,9 +1390,12 @@ void setup() {
     logLine("fl=%d atFloor=%d mode=%s", currentFloor, atFloor ? 1 : 0,
             HW_TEST_MODE ? "hw_test" : "pi");
 
-    if (!hardwareReady) {
+    if (!hardwareReady)
+    {
         enterFault("hardware_init");
-    } else if (!positionValid) {
+    }
+    else if (!positionValid)
+    {
         enterFault("position_unknown");
     }
 
@@ -1227,9 +1407,10 @@ void setup() {
 // 26. Main Loop
 // ==================================================
 
-void loop() {
+void loop()
+{
 
-    serviceSerial();                   // st handled immediately inside
+    serviceSerial(); // st handled immediately inside
 
     unsigned long now = millis();
 
