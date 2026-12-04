@@ -39,7 +39,7 @@ def beam_read():
     return beam01_state == 0
 # ---------------------------------------------------------------------
 sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-
+ 
 beam01_enabled = beam_init()
 while True:
     # 빔센서 활성화 상태시 빔센서 쓰기
