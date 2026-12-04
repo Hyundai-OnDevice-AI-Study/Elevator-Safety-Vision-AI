@@ -50,11 +50,11 @@ def test_event_ts_is_wall_clock_of_change():
 
 
 def test_payload_fields():
-    ev = {"door": "closed", "car": "moving", "danger": ["beam_top"], "vision_confirm": True, "pose_level": 3}
-    out = to_event(sc("SLOW_OBSERVE", "DANGER_MOVING", "beam_top,vision", ev), 0, 100, floor=2)
-    assert out["event"] == "danger" and out["state"] == "DANGER_MOVING" and out["trigger"] == "beam_top,vision"
+    ev = {"door": "closed", "car": "moving", "danger": ["beam"], "vision_confirm": True, "pose_level": 3}
+    out = to_event(sc("SLOW_OBSERVE", "DANGER_MOVING", "beam,vision", ev), 0, 100, floor=2)
+    assert out["event"] == "danger" and out["state"] == "DANGER_MOVING" and out["trigger"] == "beam,vision"
     assert out["car"] == {"moving": True, "floor": 2}
-    assert out["beam"] == {"top": True, "bottom": False}
+    assert out["beam"] == {"broken": True}
     assert out["vision"] == {"pose_level": 3}
     assert out["action"] == "emergency_stop_return"
     assert "device_id" not in out                     # IoT Rule 이 토픽에서 넣는다

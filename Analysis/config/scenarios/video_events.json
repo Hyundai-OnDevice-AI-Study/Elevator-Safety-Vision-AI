@@ -1,5 +1,5 @@
 {
-  "_comment": "run_video.py 용 가짜 장치 이벤트. 키는 영상 파일 이름(확장자 제외). 항목: [초, kind, value] 또는 [초, \"beam\", \"top\"|\"bottom\", 끊김 지속초] (지속초가 지나면 *_clear 자동 추가). kind: door(open/closing/closed) · car(stopped/moving) · beam(top_blocked/top_clear/bottom_blocked/bottom_clear) · fault(원인/clear) · operator(reset). 시각은 영상을 보고 맞춘 값이 아니라 가정값이니 영상에 맞게 고칠 것. 영상에 없는 이름은 _default 를 쓴다.",
+  "_comment": "run_video.py 용 가짜 장치 이벤트. 키는 영상 파일 이름(확장자 제외). 항목: [초, kind, value] 또는 [초, \"beam\", \"broken\", 끊김 지속초] (지속초가 지나면 unbroken 자동 추가. 예전 top/bottom 도 같은 빔 하나로 받음). kind: door(open/closing/closed) · car(stopped/moving) · beam(broken/unbroken, 관리자 reset 까지 래치) · fault(원인/clear) · operator(reset). 시각은 영상을 보고 맞춘 값이 아니라 가정값이니 영상에 맞게 고칠 것. 영상에 없는 이름은 _default 를 쓴다.",
   "_default": [
     [0.0, "door", "open"], [0.8, "door", "closing"], [1.5, "door", "closed"], [2.0, "car", "moving"],
     [4.5, "beam", "top", 0.15]

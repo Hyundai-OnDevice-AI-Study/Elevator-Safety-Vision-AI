@@ -83,10 +83,13 @@ ESP32 로는 명령 대신 `sm.esp32_state`(normal / warning / danger) 하나만
 관리자 리셋(`DeviceEvent operator reset`)으로 DANGER_MOVING 이 풀리면 st 가 danger 에서 바뀌고, ESP32 는 이것을 비상정지 해제(emergency_reset)로 처리한다.
 ESP32 의 복귀 실패(`rescue: failed`)는 고장 알림(`notify fault`)을 낸다.
 
-**빔 판단** (`rules.json` 의 `beam`): 문이 `closed` 가 되고 `settle_s` 가 지난 뒤부터 본다. 그때 빔이 끊겨 있거나,
-그 뒤 `memory_s` 안에 한 번이라도 끊겼으면 끼임이다. 카가 움직이면 끈이 틈 안에서 위아래로 쓸리며 빔을 잠깐만 가리므로
-'끊김 지속 시간'이 아니라 '한 번이라도 끊김'을 본다. 문이 열려 있을 때의 끊김(사람이 지나감)은 무시한다.
-빔 이벤트는 `DeviceEvent(kind="beam", value="top_blocked" | "top_clear" | "bottom_blocked" | "bottom_clear")`, 디바운스는 센싱 쪽에서 한다.
+**빔 판단** (`rules.json` 의 `beam`): 빔은 1개. 문이 `closed` 가 되고 `settle_s` 가 지난 뒤부터 본다. 그때 빔이 끊겨 있거나
+그 뒤 한 번이라도 끊기면 끼임으로 **래치**한다. 끈·줄은 빔을 지나가면 다시 `unbroken` 이 되지만 이미 끼어 지나간 것이므로,
+래치는 `unbroken`·카 정지·문 열림으로 풀리지 않고 **관리자 리셋(`operator reset`) 때만** 같이 초기화된다.
+문이 열려 있을 때의 끊김(사람이 지나감)은 무시한다.
+빔 이벤트는 `DeviceEvent(kind="beam", value="broken" | "unbroken")` 이고, Pi 의 빔 센서 프로세스
+(`Control/pi/door_control/beam_sensor.py`)가 UDP 로 보낸다. 디바운스는 센싱 쪽에서 한다.
+(예전 `top_blocked`/`bottom_clear` 등도 같은 빔 하나로 받는다.)
 
 이벤트·명령 이름은 `common/door_common/messages.py` 의 `DeviceEvent`·`ActionCommand` 주석에 정리했다.
 상태 머신의 `ActionCommand` 는 Pi 쪽 경보(`buzzer`·`beacon`·`voice`·`notify`)뿐이고, 상태가 바뀔 때 한 번만 나간다.

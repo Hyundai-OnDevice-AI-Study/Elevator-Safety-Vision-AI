@@ -3,7 +3,7 @@
   python run_video.py Vision/videos/leash/leash_entrap_001.mp4          # 설정·가짜 이벤트 자동 선택
   python run_video.py Vision/videos/leash/cam03_leash_drag.mp4 --events cam03
   python run_video.py <영상> --config Vision/config/vision_cam03_leash_drag.json --door open --car stopped --events none
-  python run_video.py <영상> --events '[[0.6,"door","closing"],[1.25,"door","closed"],[4.0,"beam","top",0.2]]'
+  python run_video.py <영상> --events '[[0.6,"door","closing"],[1.25,"door","closed"],[4.0,"beam","broken",0.2]]'
   python run_video.py <영상> --events my_events.json                    # [[초, kind, value], ...] 파일
   python run_video.py <영상> --save out/result.mp4          # 화면 없이 결과 영상만 저장
   python run_video.py <영상> --realtime                     # Pi 처럼 처리가 느리면 프레임을 버림
@@ -12,18 +12,19 @@
   - 사람 뼈대: 자세 수준 색 (초록 NORMAL / 노랑 OBSERVE / 주황 CAUTION / 빨강 DANGER), 손목에 L/R 표시
   - 자홍 선: 문틈, 하늘색: 버튼 패널, 주황색: 무시 영역(거울)
   - 아래 띠: 상태 머신 상태, 문·카·빔 상태, 판단 근거, 최근에 나간 제어 명령, 이벤트 타임라인
-    빔 표시: 빨강 = 지금 끊김, 주황 = 끊김 기억 중(memory_s, 상태 머신이 끼임으로 보는 중), 회색 = 이어짐
+    빔 표시(1개): 빨강 = 지금 끊김, 주황 = 끊김 래치 중(관리자 리셋 r 까지 상태 머신이 끼임으로 봄), 회색 = 이어짐
 
 키
   space 일시정지/재생   d 한 프레임 앞으로(일시정지 중)   q / ESC 종료   s 현재 화면 png 저장
   o 문 열림   c 문 닫힘   m 카 이동/정지 바꾸기   r 관리자 리셋        (문·카 이벤트를 손으로 넣기)
-  t 위 빔 끊김/이어짐   b 아래 빔 끊김/이어짐
+  b (또는 t) 빔 끊김/이어짐
 
 문·카·빔 상태는 영상만으로 알 수 없으므로 가짜 이벤트를 영상 시각(초)에 맞춰 넣는다.
   --events 생략 : Analysis/config/scenarios/video_events.json 에서 영상 이름(없으면 _default)의 이벤트
   --events none : 이벤트 없음 (--door/--car 시작 상태 + 키 입력만)
   --events JSON 문자열 / .json 파일 / labels.json 의 name(예: cam03)
-  항목은 [초, kind, value]. 빔은 [초, "beam", "top"|"bottom", 지속초] 로 쓰면 지속초 뒤 *_clear 가 자동으로 붙는다.
+  항목은 [초, kind, value]. 빔은 [초, "beam", "broken", 지속초] 로 쓰면 지속초 뒤 unbroken 이 자동으로 붙는다
+  (예전 "top"|"bottom" 도 같은 빔 하나로 받음).
 ESP32 로 보내는 상태(st)에 장치가 따라 움직이는 것도 흉내 낸다 (--no-follow 로 끔):
 이동 중 st=danger → 카 stopped → 출발층 복귀(rescue start, moving, stopped, 문 open, rescue done). 문은 r(관리자 리셋)까지 열어 둠.
 --config 생략 시 Vision/config/vision_<영상이름>*.json (lift_* 는 vision_lift_a.json), 없으면 vision_cam03_leash_drag.json.
@@ -83,13 +84,13 @@ def auto_config(video: str) -> str:
 
 
 def expand_events(evs):
-    """[t, "beam", "top", dur] → top_blocked @t, top_clear @t+dur. 그 밖은 그대로."""
+    """[t, "beam", "broken", dur] → broken @t, unbroken @t+dur. 그 밖은 그대로."""
     out = []
     for e in evs:
         t, kind, value = float(e[0]), e[1], e[2]
-        if kind == "beam" and value in ("top", "bottom"):
+        if kind == "beam" and value in ("broken", "top", "bottom"):
             dur = float(e[3]) if len(e) > 3 else 0.1
-            out += [[t, "beam", f"{value}_blocked"], [t + dur, "beam", f"{value}_clear"]]
+            out += [[t, "beam", "broken"], [t + dur, "beam", "unbroken"]]
         else:
             out.append([t, kind, value])
     return sorted(out, key=lambda e: e[0])
@@ -153,7 +154,7 @@ def main():
     events = [e for e in events if not (e[0] <= 0 and e[1] in ("door", "car"))]   # 시작 상태로 이미 반영
     timeline = list(events)                                   # 화면 아래 타임라인용 (follow 로 추가되는 것 포함)
     pl = AnalysisPipeline(door, rules, door_state=door0, car_state=car0, start_ts=0.0)
-    dev = {"door": door0, "car": car0, "top": "clear", "bottom": "clear"}
+    dev = {"door": door0, "car": car0, "beam": "unbroken"}
     duration = n_frames / fps if n_frames else 0.0
     actions = deque(maxlen=5)
     log_lines = []
@@ -187,8 +188,8 @@ def main():
 
     def device(kind, value, t):
         if kind == "beam":
-            name, _, st = value.partition("_")
-            dev[name] = st
+            st = value.rpartition("_")[2]                    # broken / unbroken (예전 top_blocked 등도)
+            dev["beam"] = "broken" if st in ("broken", "blocked") else "unbroken"
         elif kind in ("door", "car"):
             dev[kind] = value
         print(f"{t:6.2f}s  [이벤트] {kind} = {value}")
@@ -254,13 +255,13 @@ def main():
             reasons = sorted({x for p in pl.last.persons for x in p.reasons if not x.startswith("hold")}) if pl.last else []
             text(vis, f"t={t:5.2f}s  door={dev['door']}  car={dev['car']}  pose={pl.last.level_name if pl.last else '-'}  "
                       f"{','.join(reasons)[:60]}", (260, y0 - 14), 0.5, (255, 255, 255))
-            # 빔 표시: 빨강 끊김, 주황 끊김 기억 중(상태 머신이 끼임으로 봄), 회색 이어짐
-            hits = pl.sm.beam_hits(t)
-            for j, b in enumerate(("top", "bottom")):
-                cx, cy = W - 170 + j * 85, y0 + 20
-                col = (0, 0, 255) if dev[b] == "blocked" else (0, 140, 255) if b in hits else (90, 90, 90)
-                cv2.circle(vis, (cx, cy), 11, col, -1)
-                text(vis, f"{b}", (cx + 15, cy + 5), 0.5, col if col != (90, 90, 90) else (200, 200, 200))
+            # 빔 표시: 빨강 끊김, 주황 래치 중(관리자 리셋까지 상태 머신이 끼임으로 봄), 회색 이어짐
+            latched = bool(pl.sm.beam_hits(t))
+            cx, cy = W - 170, y0 + 20
+            col = (0, 0, 255) if dev["beam"] == "broken" else (0, 140, 255) if latched else (90, 90, 90)
+            cv2.circle(vis, (cx, cy), 11, col, -1)
+            text(vis, "latched" if latched else dev["beam"], (cx + 15, cy + 5), 0.5,
+                 col if col != (90, 90, 90) else (200, 200, 200))
             text(vis, "BEAM", (W - 230, y0 + 25), 0.5, (200, 200, 200))
             for j, s in enumerate(actions):
                 text(vis, s, (10, y0 + 18 + 22 * j), 0.5, (200, 200, 200))
@@ -273,13 +274,13 @@ def main():
                             "operator": (0, 255, 0), "fault": (255, 128, 0)}
                 last_x = -999
                 for tt, kind, value in sorted(timeline, key=lambda e: e[0]):
-                    if kind == "beam" and value.endswith("_clear"):
+                    if kind == "beam" and value.endswith(("unbroken", "_clear")):
                         continue
                     x = px(tt)
                     done = tt <= t
                     cv2.line(vis, (x, ty - 8), (x, ty + 8), kind_col.get(kind, (255, 255, 255)), 2)
                     if x - last_x > 70:                       # 겹치면 글자 생략
-                        lab = value.replace("_blocked", "") if kind == "beam" else value
+                        lab = "x" if kind == "beam" else value
                         text(vis, f"{kind[:4]}:{lab}", (x + 2, ty + 24), 0.38,
                              kind_col.get(kind, (255, 255, 255)) if not done else (130, 130, 130))
                         last_x = x
@@ -311,8 +312,7 @@ def main():
         elif key == ord("r"):
             device("operator", "reset", t)
         elif key in (ord("t"), ord("b")):
-            b = "top" if key == ord("t") else "bottom"
-            device("beam", f"{b}_{'clear' if dev[b] == 'blocked' else 'blocked'}", t)
+            device("beam", "unbroken" if dev["beam"] == "broken" else "broken", t)
         elif key == ord("s"):
             path = os.path.abspath(f"run_video_{idx:05d}.png")
             cv2.imwrite(path, vis)

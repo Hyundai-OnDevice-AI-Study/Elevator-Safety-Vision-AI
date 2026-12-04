@@ -7,11 +7,14 @@
     python pi_manual_demo.py --port /dev/ttyUSB0          # 실제 ESP32
     python pi_manual_demo.py --fake                       # 하드웨어 없이 (가짜 ESP32)
     python pi_manual_demo.py --port /dev/ttyUSB0 --ai     # + AI 파이프라인 (replay). 'auto' 로 넘겨줌
+    python pi_manual_demo.py --port /dev/ttyUSB0 --ai --beam-udp 5601
+                                                          # + 빔 센서 (따로 실행: python Control/pi/door_control/beam_sensor.py)
+                                                          #   broken 은 관리자 reset 때까지 상태 머신이 래치
 
 명령 (help 로 다시 보기)
     normal | warning | danger   수동 모드로 바꾸고 st 를 보냄          {"hb":n,"st":"..."}
     floor <1~5>                 카가 지금 있는 층을 ESP32 에 알려 줌   {"cmd":"set_floor","fl":N}
-    reset                       비상정지·고장 해제 (st=normal 후)      {"cmd":"reset"}
+    reset                       비상정지·고장·빔 래치 해제 (st=normal 후) {"cmd":"reset"}
     auto                        st 를 AI 상태 머신이 정함 (--ai 필요)
     arm                         replay 재무장 (--ai, 카가 움직이면 재생 시작)
     go <층>                     층 버튼 (--fake 만. 실제 ESP32 는 버튼으로 운행)
@@ -29,17 +32,6 @@ import queue
 import sys
 import threading
 import time
-import socket
-
-
-beam01_PIN = 4
-beam01 = None
-last_beam01_state = -1
-beam01_state = 0
-
-# ID, PORT 부분 실제로 쓸 값으로 수정 필요
-UDP_IP = 12345678
-UDP_PORT = 1234
 
 
 def _find_root() -> str:
@@ -126,6 +118,12 @@ class Ai:
         self.pl = AnalysisPipeline(door, rules, door_state="closed", car_state="stopped", start_ts=now())
         self.replay = None
         self.sub = None
+        self.beam_sub = None
+        self.beam_value = None                           # 빔 센서의 마지막 값 (표시용)
+        if a.beam_udp:
+            from door_common.transport import UdpSubscriber
+            self.beam_sub = UdpSubscriber(port=a.beam_udp) if a.beam_udp != a.udp else None
+            log(f"AI: UDP {a.beam_udp} 에서 빔(DeviceEvent beam) 수신")
         self.armed = True
         self.fid = 0
         self.next_idle = now()
@@ -160,9 +158,26 @@ class Ai:
             self.replay.stop()
             log("REPLAY STOP (door open)")
 
+    def on_beam(self, ev: DeviceEvent) -> None:
+        """빔 센서 프로세스가 보낸 broken / unbroken. 같은 값이 주기적으로 다시 오므로 바뀔 때만 로그."""
+        ev.ts = now()                                    # 받은 시각으로 다시 찍음 (보내는 쪽 시계와 무관)
+        was = self.pl.sm.beam_latched
+        if ev.value != self.beam_value:
+            log(f"BEAM {ev.value}")
+            self.beam_value = ev.value
+        self.route(self.pl.handle(ev))
+        if self.pl.sm.beam_latched and not was:
+            log("BEAM LATCHED (관리자 reset 까지 유지)")
+
     def step(self) -> None:
+        msgs = self.sub.poll() if self.sub else []
+        if self.beam_sub:
+            msgs += self.beam_sub.poll()
+        for m in msgs:
+            if isinstance(m, DeviceEvent) and m.kind == "beam":
+                self.on_beam(m)
         if self.sub:
-            frames = [m for m in self.sub.poll() if isinstance(m, PoseFrame)]
+            frames = [m for m in msgs if isinstance(m, PoseFrame)]
             for f in frames:
                 f.ts = now()
         elif self.replay and self.replay.running:
@@ -178,45 +193,6 @@ class Ai:
         self.route(self.pl.tick(now()))
 
 # ==================================================
-# beam sensor
-# ==================================================
-from gpiozero import DigitalInputDevice
-
-def beam_init():
-    global beam01
-    try:
-        beam01 = DigitalInputDevice(beam01_PIN, pull_up = True)
-        print("beam01 ready")
-        return True
-    except:
-        beam01 = None
-        print("beam01 not ready")
-        return False
-    
-def beam_read():
-    global last_beam01_state, beam01_state
-    
-    if beam01 is None:
-        return
-    
-    beam01_state = beam01.value
-
-    if beam01_state != last_beam01_state:
-        if beam01_state == 1:
-            log("broken")
-            last_beam01_state = beam01_state
-        else:
-            log("unbroken")
-            last_beam01_state = beam01_state
-    return beam01_state == 0
-    
-
-
-
-
-
-
-# ==================================================
 # Main
 # ==================================================
 
@@ -230,7 +206,8 @@ def main(argv=None) -> int:
     ap.add_argument("--mode", choices=("manual", "auto"), default="manual", help="시작 모드 (auto 는 --ai 필요)")
     ap.add_argument("--replay", default=os.path.join(ROOT, "Analysis", "data", "poses", "cam03_leash_drag.jsonl"))
     ap.add_argument("--skip", type=float, default=0.0)
-    ap.add_argument("--udp", type=int)
+    ap.add_argument("--udp", type=int, help="PoseFrame 수신 포트")
+    ap.add_argument("--beam-udp", type=int, help="빔 DeviceEvent 수신 포트 (door_control.beam_sensor 의 --port)")
     ap.add_argument("--config", default=os.path.join(ROOT, "Vision", "config", "vision_cam03_leash_drag.json"))
     ap.add_argument("--rules", default=os.path.join(ROOT, "Analysis", "config", "rules.json"))
     ap.add_argument("-v", "--verbose", action="store_true", help="주고받는 모든 줄 (하트비트 포함)")
@@ -238,6 +215,8 @@ def main(argv=None) -> int:
 
     if a.mode == "auto" and not a.ai:
         ap.error("--mode auto 는 --ai 와 같이 써야 함")
+    if a.beam_udp and not a.ai:
+        ap.error("--beam-udp 는 --ai 와 같이 써야 함 (빔 판단은 상태 머신이 함)")
 
     br = Esp32Bridge(port=a.port, baud=a.baud, fake=a.fake, verbose=a.verbose)
     ai = Ai(a) if a.ai else None
@@ -278,19 +257,8 @@ def main(argv=None) -> int:
     print(__doc__.split("명령")[1].strip().split("\n", 1)[1], flush=True)
     log(f"MODE {mode}  st={br.link.st}  port={'fake' if a.fake else a.port}")
 
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-
     try:
-        beam01_enabled = beam_init()
         while True:
-            # 빔센서 활성화 상태시 빔센서 쓰기
-            if beam01_enabled:
-                isbroken = beam_read()
-                if isbroken and dev["car"]=="moving":
-                    # 수행할 동작 입력
-                    data = dev["beam"] = "broken"
-                    sock.sendto(json.dumps(data).encode("utf-8"), (UDP_IP, UDP_PORT))  
-
             # ---------------- ESP32 → Pi
             for ev in br.poll():
                 if ev.kind in dev:
@@ -391,6 +359,8 @@ def main(argv=None) -> int:
                         f"hb_tx={'on' if br.link.hb_enabled else 'off'} fl={last_fl}"
                         + (f" ai={ai.pl.state}" if ai else ""))
                     log(f"esp32 {json.dumps(dev)}")
+                    if ai:
+                        log(f"beam now={ai.beam_value} latched={ai.pl.sm.beam_latched}")
 
                 elif cmd == "help":
                     print(__doc__.split("명령")[1].strip().split("\n", 1)[1], flush=True)
@@ -407,7 +377,6 @@ def main(argv=None) -> int:
     except KeyboardInterrupt:
         pass
     finally:
-        sock.close()
         br.close()
         log("종료" + (f" (AI 상태 {ai.pl.state})" if ai else ""))
 

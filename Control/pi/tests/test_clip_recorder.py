@@ -62,8 +62,8 @@ def test_resized_to_width():
 
 
 def test_danger_event_has_clip_key():
-    msg = StateChange(100.0, "SLOW_OBSERVE", "DANGER_MOVING", "beam_top,vision", {"car": "moving"})
+    msg = StateChange(100.0, "SLOW_OBSERVE", "DANGER_MOVING", "beam,vision", {"car": "moving"})
     out = to_event(msg, 1_796_345_379.78, 100.0, thing="elevator_pi_01")
     assert out["clip_key"] == "clips/elevator_pi_01/2026/12/04/elevator_pi_01-1796345379780.mp4"
-    warn = to_event(StateChange(100.0, "MONITORING", "SLOW_OBSERVE", "beam_top", {}), 0, 100)
+    warn = to_event(StateChange(100.0, "MONITORING", "SLOW_OBSERVE", "beam", {}), 0, 100)
     assert "clip_key" not in warn

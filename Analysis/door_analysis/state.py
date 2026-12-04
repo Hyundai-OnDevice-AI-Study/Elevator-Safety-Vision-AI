@@ -6,15 +6,19 @@
 범위: 줄·끈이 문에 낀 채로 **카가 움직이는 상황**만 다룬다 (정지 상태의 출발 보류·문 재개방은 하지 않는다).
 
 근거
-  빔   : 카 도어와 승강장 도어 사이 틈을 가로지르는 IR 브레이크빔 2개(top, bottom).
+  빔   : 카 도어와 승강장 도어 사이 틈을 가로지르는 IR 브레이크빔 1개. Pi 의 빔 센서 프로세스가
+         DeviceEvent(kind="beam", value="broken" | "unbroken") 을 UDP 로 보낸다 (door_control/beam_sensor.py).
          문이 닫힌 뒤 그 틈에 들어갈 수 있는 것은 끼인 끈뿐이므로, 빔이 끊기면 끼임으로 본다.
-         카가 움직이면 끈이 틈 안에서 위아래로 쓸리며 빔을 지나가므로 '한 번이라도 끊김'을 기억한다.
+         끈·줄은 빔을 지나가 버리면 다시 unbroken 이 되지만 이미 끼어 지나간 것이므로,
+         한 번 끊기면 '빔 끊김'을 래치하고 관리자 리셋(operator reset) 때만 같이 초기화한다.
+         (문 열림·카 정지·unbroken 으로는 풀리지 않는다)
   비전 : 외력에 의한 자세 흐트러짐(수준 3)·반려동물이 문 앞 (state.confirm_by).
 
 단계별 반응 (카 이동 중)
   빔 끊김 + 비전 경고 이상 → DANGER_MOVING : ESP32 비상정지 → 출발층 복귀 → 문 열림. 관리자 리셋까지 유지
   빔 끊김 + 비전 정상      → SLOW_OBSERVE  : ESP32 감속, 사람 상태를 계속 관찰
                                             비전이 경고 이상이 되면 DANGER_MOVING, 카가 서면 끝
+                                            (빔 래치는 남으므로 관리자 리셋 전에 다시 움직이면 다시 SLOW_OBSERVE)
   빔 정상 + 비전 경고 이상 → WARNING       : 경고 (Pi 의 부저·경광등·음성만)
 
 ESP32 로는 명령 대신 상태 하나만 보낸다 (esp32_state, Control/PROTOCOL.md).
@@ -42,7 +46,9 @@ from door_common.messages import ActionCommand, DeviceEvent, StateChange
 DOOR_OPEN, MONITORING, WARNING = "DOOR_OPEN", "MONITORING", "WARNING"
 SLOW_OBSERVE, DANGER_MOVING, FAULT = "SLOW_OBSERVE", "DANGER_MOVING", "FAULT"
 STATES = (DOOR_OPEN, MONITORING, WARNING, SLOW_OBSERVE, DANGER_MOVING, FAULT)
-BEAMS = ("top", "bottom")
+BEAM_BROKEN, BEAM_UNBROKEN = "broken", "unbroken"
+# 예전 2빔 이벤트(top_blocked ...)도 같은 빔 하나로 받는다 (녹화 시나리오·run_video 호환)
+_BEAM_VALUES = {BEAM_BROKEN: True, BEAM_UNBROKEN: False, "blocked": True, "clear": False}
 ESP32_STATE = {DANGER_MOVING: "danger", SLOW_OBSERVE: "warning"}     # 나머지는 "normal"
 
 DEFAULT_STATE_RULES = {
@@ -56,8 +62,7 @@ DEFAULT_STATE_RULES = {
 }
 DEFAULT_BEAM_RULES = {
     "settle_s": 0.3,                     # 문이 닫힌 뒤 이만큼 지나야 빔을 본다 (문 닫힘 충격으로 흔들리는 구간 제외)
-    "memory_s": 2.0,                     # 빔이 한 번 끊기면 이만큼 기억한다 (움직이는 끈은 잠깐만 가림)
-}
+}                                        # 끊김은 관리자 리셋까지 래치 (시간으로 풀리지 않음)
 
 VOICE = {
     "lean": "문에 기대지 마세요.",
@@ -81,8 +86,8 @@ class _Inputs:
     last_pose_ts: Optional[float] = None
     vision_bad_since: Optional[float] = None   # status 가 ok 가 아니게 된 시각
     door_closed_ts: Optional[float] = None     # 문이 closed 가 된 시각 (빔 감시 기준)
-    beam_blocked: Dict[str, bool] = field(default_factory=lambda: {b: False for b in BEAMS})
-    beam_last_ts: Dict[str, Optional[float]] = field(default_factory=lambda: {b: None for b in BEAMS})
+    beam_broken: bool = False                  # 센서의 지금 값 (broken / unbroken)
+    beam_latched_ts: Optional[float] = None    # 감시 구간에서 처음 끊긴 시각. 관리자 리셋 때만 None
     device_faults: Set[str] = field(default_factory=set)
 
 
@@ -127,17 +132,15 @@ class SafetyStateMachine:
             if msg.value == "closed":
                 i.door_closed_ts = msg.ts
             else:
-                i.door_closed_ts = None
-                i.beam_last_ts = {b: None for b in BEAMS}   # 문이 열리면 빔 기록 초기화
+                i.door_closed_ts = None                    # 빔 래치는 그대로 둔다 (관리자 리셋 때만 초기화)
         elif msg.kind == "car":
             i.car = msg.value
         elif msg.kind == "beam":
-            # value: top_blocked / top_clear / bottom_blocked / bottom_clear (디바운스는 센싱 쪽에서)
-            name, _, st = msg.value.partition("_")
-            if name in BEAMS:
-                i.beam_blocked[name] = st == "blocked"
-                if st == "blocked":
-                    i.beam_last_ts[name] = msg.ts
+            # value: broken / unbroken (디바운스는 센싱 쪽에서). 같은 값이 반복돼도 된다 (UDP 재전송)
+            st = msg.value.rpartition("_")[2]          # 예전 top_blocked / bottom_clear 도 받음
+            if st in _BEAM_VALUES:
+                i.beam_broken = _BEAM_VALUES[st]
+                self._latch_beam(msg.ts)               # unbroken 이 와도 래치는 유지
         elif msg.kind == "rescue":
             # ESP32 의 출발층 복귀 진행 (start / done / failed). 실패하면 사람이 와야 하므로 고장 알림
             if msg.value == "failed":
@@ -148,6 +151,7 @@ class SafetyStateMachine:
             else:
                 i.device_faults.add(msg.value)
         elif msg.kind == "operator" and msg.value == "reset":
+            i.beam_latched_ts = None                               # 관리자 초기화 → 빔 래치도 같이 초기화
             if self.state == DANGER_MOVING:                        # 관리자 초기화 → ESP32 비상정지 해제
                 out += self._enter(msg.ts, self._target(msg.ts, ignore_latch=True), "operator_reset")
         return out + self._step(msg.ts, f"{msg.kind}:{msg.value}")
@@ -173,27 +177,33 @@ class SafetyStateMachine:
             out.append("vision_error")
         return out
 
-    def beam_hits(self, now: float) -> List[str]:
-        """문이 닫히고 settle_s 가 지난 뒤, 지금 끊겨 있거나 memory_s 안에 끊겼던 빔."""
+    def _beam_watching(self, now: float) -> bool:
+        """빔 감시 구간: 문이 closed 가 되고 settle_s 가 지난 뒤 (문이 열려 있을 때는 사람이 지나가며 끊음)."""
         i = self.inp
-        if i.door != "closed" or i.door_closed_ts is None:
-            return []
-        start = i.door_closed_ts + self.b["settle_s"]
-        if now < start:
-            return []
-        hits = []
-        for b in BEAMS:
-            last = i.beam_last_ts[b]
-            recent = last is not None and last >= start and now - last <= self.b["memory_s"]
-            if i.beam_blocked[b] or recent:
-                hits.append(b)
-        return hits
+        return (i.door == "closed" and i.door_closed_ts is not None
+                and now >= i.door_closed_ts + self.b["settle_s"])
+
+    def _latch_beam(self, now: float) -> None:
+        """감시 구간에서 빔이 끊겨 있으면 래치. 문이 닫힐 때부터 끊겨 있던 경우(끈이 걸친 채 닫힘)도
+        settle_s 가 지난 첫 순간에 잡히도록 _step 에서도 부른다."""
+        i = self.inp
+        if i.beam_broken and i.beam_latched_ts is None and self._beam_watching(now):
+            i.beam_latched_ts = now
+
+    @property
+    def beam_latched(self) -> bool:
+        return self.inp.beam_latched_ts is not None
+
+    def beam_hits(self, now: float) -> List[str]:
+        """끼임 근거가 된 빔: 감시 구간에서 한 번이라도 끊겼으면 관리자 리셋 전까지 ["beam"]."""
+        self._latch_beam(now)
+        return ["beam"] if self.beam_latched else []
 
     def evidence(self, now: float) -> Dict[str, Any]:
         """지금 시점의 근거 요약 (StateChange.evidence 에도 들어감)."""
         i, r = self.inp, self.r
         beams = self.beam_hits(now)
-        danger = [f"beam_{b}" for b in beams]
+        danger = list(beams)
         warn = []
         if i.pose_level >= r["warning_pose_level"]:
             warn.append("pose")
@@ -207,7 +217,8 @@ class SafetyStateMachine:
                 and bool(self.warn_kinds & confirm))
         vision = bool(set(warn) & confirm) or held
         return {"danger": danger, "warning": warn, "vision_confirm": vision, "faults": self.faults(now),
-                "door": i.door, "car": i.car, "pose_level": i.pose_level, "pose_reasons": i.pose_reasons}
+                "door": i.door, "car": i.car, "pose_level": i.pose_level, "pose_reasons": i.pose_reasons,
+                "beam": {"broken": i.beam_broken, "latched": self.beam_latched, "latched_ts": i.beam_latched_ts}}
 
     def _target(self, now: float, ignore_latch: bool = False) -> str:
         i = self.inp
@@ -231,6 +242,7 @@ class SafetyStateMachine:
 
     # ================================================================ 전이·동작 (Pi 쪽 경보만)
     def _step(self, now: float, cause: str) -> List[Any]:
+        self._latch_beam(now)
         tgt = self._target(now)
         return self._enter(now, tgt, cause) if tgt != self.state else []
 
