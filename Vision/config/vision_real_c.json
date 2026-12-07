@@ -1,0 +1,64 @@
+{
+  "_comment": "scarf_entrap_002.mp4 전용 설정. 천장 모서리 어안 시점. 문틈이 렌즈 때문에 살짝 휘어 보임. 문틈은 여러 프레임 중간값 화면에서 어두운 틈의 가운데를 직선으로 맞춘 값.",
+  "vision": {
+    "video": "videos/scarf/scarf_entrap_002.mp4",
+    "pose_model": "models/yolo11n-pose-ft_320_int8_static.onnx",
+    "input_size": 320,
+    "conf_thr": 0.4,
+    "iou_thr": 0.5,
+    "max_persons": 5,
+    "threads": 4,
+    "realtime": true,
+    "loop": false,
+    "resize_width": 640
+  },
+  "pet": {
+    "enabled": true,
+    "model": "models/yolo11n_320.onnx",
+    "input_size": 320,
+    "conf_thr": 0.35,
+    "every_n": 3
+  },
+  "door": {
+    "gap_p1": [
+      0.5267,
+      0.1743
+    ],
+    "gap_p2": [
+      0.5038,
+      0.6586
+    ],
+    "zone_width": 0.1,
+    "button_panel": [
+      0.1425,
+      0.2129,
+      0.2774,
+      0.5057
+    ],
+    "inside_point": [
+      0.1781,
+      0.7757
+    ],
+    "exclude": [],
+    "ignore": [
+      [
+        [
+          0.2901,
+          0.1814
+        ],
+        [
+          0.8244,
+          0.1629
+        ],
+        [
+          0.6718,
+          0.6914
+        ],
+        [
+          0.3384,
+          0.6257
+        ]
+      ]
+    ]
+  }
+}
