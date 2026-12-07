@@ -65,3 +65,18 @@ def test_leaving_danger_is_emergency_reset():
     for state, reason in [("DOOR_OPEN", "operator_reset"), ("WARNING", "pose")]:
         out = to_event(sc("DANGER_MOVING", state, reason, {"car": "stopped"}), 0, 100)
         assert out["event"] == "normal" and out["trigger"] == "emergency_reset" and out["action"] == "resume"
+
+
+def test_status_only_on_change_and_direction():
+    from door_control.cloud_link import StatusTracker
+    t = StatusTracker()
+    args = dict(beam_broken=False, beam_latched=False, esp32_up=True, rescue=None, wall_ms=1)
+    a = t.update("MONITORING", "closed", "stopped", 1, **args)
+    assert a["dir"] == "stop" and a["level"] == "normal" and a["reset_lock"] is False
+    assert t.update("MONITORING", "closed", "stopped", 1, **{**args, "wall_ms": 2}) is None   # 시각만 바뀜 → 안 보냄
+    assert t.update("MONITORING", "closed", "moving", 1, **args)["dir"] == "moving"            # 첫 층 지나기 전
+    assert t.update("MONITORING", "closed", "moving", 2, **args)["dir"] == "up"
+    assert t.update("DANGER_MOVING", "closed", "moving", 1, **args)["dir"] == "down"
+    d = t.update("DANGER_MOVING", "open", "stopped", 1, **{**args, "rescue": "done", "beam_latched": True})
+    assert d["dir"] == "stop" and d["reset_lock"] is True and d["level"] == "danger" and d["rescue"] == "done"
+    assert d["beam"] == {"broken": False, "latched": True}

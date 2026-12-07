@@ -19,7 +19,7 @@ import boto3
 
 KST = timezone(timedelta(hours=9))
 EVENT = {"danger": ("DANGER", "위험 — 끼임 끌림 의심"), "fault": ("FAULT", "고장 — 점검 필요")}
-TRIGGER = {"beam_top": "위쪽 빔 끊김", "beam_bottom": "아래쪽 빔 끊김", "vision": "비전 확인"}
+TRIGGER = {"beam": "빔 끊김", "beam_top": "위쪽 빔 끊김", "beam_bottom": "아래쪽 빔 끊김", "vision": "비전 확인"}
 ACTION = {"emergency_stop_return": ("비상정지 후 출발층 복귀", "emergency stop"),
           "fault_notify": ("점검 필요", "check device")}
 

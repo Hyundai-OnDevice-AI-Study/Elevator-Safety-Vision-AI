@@ -1,0 +1,20 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": ["dynamodb:Query"],
+      "Resource": "arn:aws:dynamodb:ap-northeast-2:<ACCOUNT_ID>:table/elevator_events"
+    },
+    {
+      "Effect": "Allow",
+      "Action": ["dynamodb:Scan"],
+      "Resource": "arn:aws:dynamodb:ap-northeast-2:<ACCOUNT_ID>:table/elevator_status"
+    },
+    {
+      "Effect": "Allow",
+      "Action": "s3:GetObject",
+      "Resource": "arn:aws:s3:::<CLIP_BUCKET>/clips/*"
+    }
+  ]
+}

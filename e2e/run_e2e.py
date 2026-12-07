@@ -297,6 +297,11 @@ class Cloud:
         from door_control.cloud_link import to_event
         return to_event(m, time.time(), now(), self.thing, floor)
 
+    def status(self, sm, link, rescue) -> None:
+        """대시보드 상태 (바뀐 것만 전송). aws 일 때만."""
+        if self.link:
+            self.link.update_status(sm, link, rescue)
+
     def ack(self, event_id: str):
         return self.link.acks.get(event_id) if self.link else None
 
@@ -325,6 +330,7 @@ class Trial:
         self.esp_rx: List[tuple] = []                  # (시각, kind, value)
         self.cloud_sent: List[dict] = []
         self.clip_done: List[tuple] = []
+        self.rescue: Optional[str] = None                 # 마지막 rescue 값 (대시보드 상태용)
         self.frames = 0
         self.t_departed = None
         self.vision_end = None
@@ -500,6 +506,8 @@ class Trial:
                     inputs.append((ev.ts, "device", ev, "esp32"))
                 if ev.kind in ("car", "door", "rescue", "fault"):
                     self.esp_rx.append((ev.ts, ev.kind, ev.value))
+                if ev.kind == "rescue":
+                    self.rescue = ev.value
                     self.event(ev.ts, "esp32_rx", f"{ev.kind}={ev.value}")
                 if ev.kind == "car" and ev.value == "moving" and self.t_departed is None \
                         and self.sc["t_move"] is not None and ev.ts >= self.t0:
@@ -549,6 +557,7 @@ class Trial:
         t_tick = now()
         self._outputs(self.pl.tick(t_tick), t_tick, "tick", None, now())
         self._send_state()
+        self.cloud.status(self.pl.sm, self.bridge.link if self.bridge else None, self.rescue)
 
     def _on_departed(self, ts: float) -> None:
         self.t_departed = ts

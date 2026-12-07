@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Elevator Safety AI</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0f172a;color:#e2e8f0;font:15px system-ui,-apple-system,"Segoe UI","Apple SD Gothic Neo","Malgun Gothic",sans-serif}
+.wrap{max-width:1360px;margin:auto;padding:20px 24px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+header h2{margin:0;letter-spacing:.5px}
+.sub{color:#94a3b8;margin:6px 0 16px}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:#94a3b8}
+.dot{width:9px;height:9px;border-radius:50%;background:#64748b;display:inline-block;flex:none}
+.on{background:#4ade80}.off{background:#f87171}
+.layout{display:grid;grid-template-columns:280px 1fr;gap:16px;align-items:start}
+.panel{background:#1e293b;border-radius:12px;padding:18px;margin-bottom:12px}
+.panel h3{margin:0 0 12px;font-size:15px;font-weight:600}
+aside .panel{padding:14px}
+.listhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+.follow{background:#334155;color:#cbd5e1;border:1px solid #475569;border-radius:999px;padding:4px 10px;font-size:12px;cursor:pointer}
+.follow.active{background:#1d4ed8;border-color:#3b82f6;color:#fff}
+.dev{display:block;width:100%;text-align:left;background:#0f172a;border:1px solid #334155;border-radius:10px;padding:10px 12px;margin-bottom:8px;color:inherit;cursor:pointer;font:inherit}
+.dev:hover{border-color:#64748b}
+.dev.sel{border-color:#3b82f6;box-shadow:0 0 0 1px #3b82f6 inset}
+.dev .row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.dev .name{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dev .meta{color:#94a3b8;font-size:12.5px;margin-top:4px}
+.badge{font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:999px;letter-spacing:.3px}
+.lv-normal{color:#4ade80}.lv-warning{color:#fbbf24}.lv-danger{color:#f87171}.lv-fault{color:#c084fc}.lv-none{color:#94a3b8}
+.bg-normal{background:#14532d;color:#86efac}.bg-warning{background:#713f12;color:#fde68a}.bg-danger{background:#7f1d1d;color:#fecaca}.bg-fault{background:#581c87;color:#e9d5ff}.bg-none{background:#334155;color:#cbd5e1}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.label{color:#94a3b8}
+.big{font-size:30px;font-weight:bold;margin-top:8px}
+.middle{display:grid;grid-template-columns:1.6fr 1fr;gap:12px}
+.alert{border:1px solid #ef4444;animation:pulse 1.4s infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 4px rgba(239,68,68,.25)}}
+.clipbox{position:relative;background:#111827;border-radius:8px;overflow:hidden;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center}
+.clipbox video,.clipbox img{width:100%;height:100%;object-fit:contain;background:#000}
+.empty{color:#64748b;text-align:center;padding:20px;line-height:1.6}
+.cap{color:#94a3b8;font-size:13px;margin-top:8px;min-height:18px}
+dl{display:grid;grid-template-columns:1fr auto;gap:14px 10px;margin:0}
+dt{color:#cbd5e1}dd{text-align:right;margin:0;font-weight:600}
+.ok{color:#4ade80}.bad{color:#f87171}.warn{color:#fbbf24}.muted{color:#94a3b8}
+.steps{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.steps span{background:#334155;padding:9px 12px;border-radius:6px;font-size:14px}
+.steps span.done{background:#1e3a5f;color:#93c5fd}
+.steps span.active{background:#2563eb;color:#fff}
+.steps span.active.red{background:#dc2626}
+.steps i{color:#64748b;font-style:normal}
+.note{color:#c084fc;margin-top:10px;font-size:14px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{color:#94a3b8;font-weight:500;text-align:left;padding:6px 8px;border-bottom:1px solid #334155}
+td{padding:8px;border-bottom:1px solid #263244;vertical-align:middle}
+tr.cur td{background:#172554}
+.logwrap{max-height:320px;overflow:auto}
+button.small{background:#334155;color:#fff;border:1px solid #64748b;border-radius:6px;padding:5px 10px;cursor:pointer;font-size:13px}
+button.small:hover{background:#475569}
+.loghead{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.loghead h3{margin:0}
+#login{position:fixed;inset:0;background:rgba(2,6,23,.85);display:none;align-items:center;justify-content:center;z-index:9}
+#login .box{background:#1e293b;border-radius:12px;padding:24px;width:min(380px,92vw)}
+#login input{width:100%;padding:10px;border-radius:8px;border:1px solid #475569;background:#0f172a;color:#fff;font:inherit;margin:12px 0}
+#login .err{color:#f87171;font-size:13px;min-height:18px}
+.foot{color:#64748b;font-size:12.5px;margin-top:4px}
+@media(max-width:980px){.layout{grid-template-columns:1fr}.middle{grid-template-columns:1fr}}
+@media(max-width:600px){.grid{grid-template-columns:1fr 1fr 1fr;gap:8px}.big{font-size:20px}.wrap{padding:12px}.panel{padding:12px}td,th{padding:6px 4px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h2>ELEVATOR SAFETY AI</h2>
+    <span class="pill"><span class="dot" id="apiDot"></span><span id="apiText">연결 중…</span>
+      <button class="small" id="tokenBtn" title="접속 토큰 다시 입력">토큰</button></span>
+  </header>
+  <div class="sub">On-Device AI · Raspberry Pi / ESP32 · AWS IoT 모니터링<span id="demoTag"></span></div>
+
+  <div class="layout">
+    <aside>
+      <div class="panel">
+        <div class="listhead">
+          <h3 style="margin:0">엘리베이터 <span class="muted" id="devCount"></span></h3>
+          <button class="follow active" id="followBtn" title="가장 최근 이벤트가 난 기기를 자동으로 보여줌">최근 발생 자동</button>
+        </div>
+        <div id="devList"><div class="empty">불러오는 중…</div></div>
+        <div class="foot">최근 이벤트 순 · 3초마다 갱신</div>
+      </div>
+    </aside>
+
+    <main>
+      <div class="grid">
+        <div class="panel" id="cardFloor"><span class="label">현재 층</span><div class="big" id="floor">-</div></div>
+        <div class="panel" id="cardRisk"><span class="label">위험 상태</span><div class="big" id="risk">-</div></div>
+        <div class="panel"><span class="label">운행 상태</span><div class="big" id="motion">-</div></div>
+      </div>
+
+      <div class="middle">
+        <section class="panel">
+          <h3 id="clipTitle">판단 근거 클립 · 최근 위험</h3>
+          <div class="clipbox" id="clipBox"><div class="empty">기기를 선택하세요</div></div>
+          <div class="cap" id="clipCap"></div>
+        </section>
+        <section class="panel">
+          <h3>장치 및 센서 상태 <span class="muted" style="font-weight:400;font-size:13px" id="devName"></span></h3>
+          <dl>
+            <dt>출입문</dt><dd id="sDoor">-</dd>
+            <dt>빔 센서</dt><dd id="sBeam">-</dd>
+            <dt>ESP32 하트비트</dt><dd id="sEsp">-</dd>
+            <dt>Raspberry Pi</dt><dd id="sPi">-</dd>
+            <dt>출발층 복귀</dt><dd id="sRescue">-</dd>
+            <dt>Reset Lock</dt><dd id="sLock">-</dd>
+            <dt>상태 갱신</dt><dd id="sAge" class="muted">-</dd>
+          </dl>
+        </section>
+      </div>
+
+      <section class="panel">
+        <h3>안전 제어 프로세스</h3>
+        <div class="steps" id="steps"></div>
+        <div class="note" id="faultNote"></div>
+      </section>
+
+      <section class="panel">
+        <div class="loghead"><h3>EVENT LOG</h3><button class="small" id="csvBtn">CSV 다운로드</button></div>
+        <div class="logwrap">
+          <table>
+            <thead><tr><th>시각</th><th>단계</th><th>변화</th><th>원인</th><th>층</th><th>클립</th></tr></thead>
+            <tbody id="logBody"><tr><td colspan="6" class="muted">-</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<div id="login"><div class="box">
+  <h3 style="margin:0">접속 토큰</h3>
+  <div class="muted" style="font-size:13px;margin-top:6px">Lambda 환경 변수 TOKEN 값을 입력하세요. 이 브라우저에만 저장됩니다.</div>
+  <input id="tokenInput" type="password" autocomplete="off" placeholder="token">
+  <div class="err" id="loginErr"></div>
+  <button class="small" id="loginBtn" style="padding:8px 16px">확인</button>
+</div></div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const DEMO = new URLSearchParams(location.search).has("demo");
+const LEVEL = {normal: "NORMAL", warning: "WARNING", danger: "DANGER", fault: "FAULT"};
+const LEVEL_KO = {normal: "정상", warning: "경고", danger: "위험", fault: "고장"};
+const TRIGGER = {beam: "빔 끊김", beam_top: "위쪽 빔 끊김", beam_bottom: "아래쪽 빔 끊김", vision: "비전 확인",
+  emergency_reset: "관리자 리셋", lean: "기대기", pose: "자세 이상", pet: "반려동물", tick: "해제",
+  vision_timeout: "비전 응답 없음", rescue_failed: "복귀 실패"};
+const STEPS = ["정상 운행", "위험 감지", "긴급정지", "안전 확인", "출발 층 복귀", "Reset 대기"];
+
+let token = null, devices = [], selected = null, follow = true, events = [];
+let lastEventSeen = {}, pinnedClip = null, shownClipKey = null, serverSkew = 0, retryTimer = null;
+
+function store(k, v) { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} }
+function load(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+function nowMs() { return Date.now() + serverSkew; }
+function ago(ms) {
+  if (!ms) return "-";
+  const s = Math.max(0, Math.round((nowMs() - ms) / 1000));
+  if (s < 60) return s + "초 전"; if (s < 3600) return Math.floor(s / 60) + "분 전";
+  if (s < 86400) return Math.floor(s / 3600) + "시간 전"; return Math.floor(s / 86400) + "일 전";
+}
+function kst(ms) {
+  if (!ms) return "-";
+  return new Date(ms).toLocaleString("ko-KR", {timeZone: "Asia/Seoul", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false});
+}
+function trig(t) { return String(t || "").split(",").filter(Boolean).map(p => TRIGGER[p] || p).join(" + ") || "-"; }
+function evTime(e) { return (e && (e.event_ts || e.timestamp)) || 0; }
+function devTime(d) { return evTime(d.last_event) || (d.status && (d.status.status_ts || d.status.updated_at)) || 0; }
+function motionText(st) {
+  if (!st) return "-";
+  if (st.car !== "moving") return st.level === "danger" ? "■ 긴급정지" : "■ 정지";
+  return {up: "↑ 상승", down: "↓ 하강"}[st.dir] || "이동 중";
+}
+
+// ------------------------------------------------------------------ API
+async function api(path) {
+  if (DEMO) return demoApi(path);
+  const r = await fetch(path, {headers: {"x-token": token || ""}, cache: "no-store"});
+  if (r.status === 403) { showLogin("토큰이 맞지 않습니다."); throw new Error("forbidden"); }
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  const j = await r.json();
+  if (j.server_ts) serverSkew = j.server_ts - Date.now();
+  return j;
+}
+function setApi(ok, text) { $("apiDot").className = "dot " + (ok ? "on" : "off"); $("apiText").textContent = text; }
+
+async function refreshOverview() {
+  try {
+    const j = await api("/api/overview");
+    devices = j.devices || [];
+    devices.sort((a, b) => devTime(b) - devTime(a));
+    if (follow && devices.length) selected = devices[0].device_id;
+    if (!selected && devices.length) selected = devices[0].device_id;
+    setApi(true, DEMO ? "DEMO" : "CLOUD ONLINE · " + kst(nowMs()).slice(-8));
+    renderList(); renderDevice();
+    const d = devices.find(x => x.device_id === selected);
+    const lastId = d && d.last_event ? d.last_event.event_id || evTime(d.last_event) : null;
+    if (selected && lastEventSeen[selected] !== lastId) { lastEventSeen[selected] = lastId; refreshEvents(); }
+  } catch (e) { if (e.message !== "forbidden") setApi(false, "연결 끊김 · 재시도 중"); }
+}
+async function refreshEvents() {
+  if (!selected) return;
+  const dev = selected;
+  try {
+    const j = await api("/api/events?device=" + encodeURIComponent(dev) + "&limit=30");
+    if (dev !== selected) return;
+    events = j.events || [];
+    renderLog(); renderClip();
+  } catch (e) {}
+}
+
+// ------------------------------------------------------------------ 화면
+function renderList() {
+  const box = $("devList"); box.textContent = "";
+  $("devCount").textContent = devices.length ? "(" + devices.length + ")" : "";
+  if (!devices.length) { box.appendChild(el("div", "empty", "아직 데이터가 없습니다")); return; }
+  for (const d of devices) {
+    const st = d.status || {}, lv = st.level || (d.last_event && d.last_event.event) || "none";
+    const b = el("button", "dev" + (d.device_id === selected ? " sel" : ""));
+    const r1 = el("div", "row");
+    const nm = el("span", "name"); const dot = el("span", "dot " + (d.online === true ? "on" : d.online === false ? "off" : ""));
+    dot.style.marginRight = "7px"; nm.appendChild(dot); nm.appendChild(document.createTextNode(d.device_id));
+    const off = d.online === false;
+    r1.appendChild(nm); r1.appendChild(el("span", "badge bg-" + (off ? "none" : lv), off ? "OFFLINE" : (LEVEL[lv] || "-")));
+    const fl = st.floor != null ? st.floor + "F" : "-";
+    const r2 = el("div", "meta", fl + " · " + motionText(d.status) + " · 이벤트 " + ago(evTime(d.last_event)));
+    b.appendChild(r1); b.appendChild(r2);
+    b.onclick = () => select(d.device_id, false);
+    box.appendChild(b);
+  }
+}
+function select(id, auto) {
+  follow = !!auto; $("followBtn").classList.toggle("active", follow);
+  if (id === selected) { renderList(); return; }
+  selected = id; events = []; pinnedClip = null; shownClipKey = null; lastEventSeen[id] = undefined;
+  renderList(); renderDevice(); renderLog(); renderClip(); refreshOverview();
+}
+function setText(id, text, cls) { const e = $(id); e.textContent = text; e.className = cls || ""; }
+
+function renderDevice() {
+  const d = devices.find(x => x.device_id === selected);
+  $("devName").textContent = d ? "· " + d.device_id : "";
+  const st = d && d.status;
+  const lv = st ? st.level : (d && d.last_event ? d.last_event.event : null);
+  $("floor").textContent = st && st.floor != null ? st.floor + "F" : "-";
+  setText("risk", lv ? LEVEL[lv] : "-", "big lv-" + (lv || "none"));
+  $("motion").textContent = motionText(st);
+  $("cardRisk").classList.toggle("alert", lv === "danger");
+  if (!st) {
+    ["sDoor", "sBeam", "sEsp", "sRescue", "sLock"].forEach(i => setText(i, "-", "muted"));
+  } else {
+    setText("sDoor", (st.door || "-").toUpperCase(), st.door === "open" ? "warn" : "");
+    const bm = st.beam || {};
+    if (bm.broken) setText("sBeam", "BLOCKED", "bad");
+    else if (bm.latched) setText("sBeam", "LATCHED", "warn");
+    else setText("sBeam", "CLEAR", "ok");
+    if (st.esp32 === true) setText("sEsp", "OK", "ok"); else if (st.esp32 === false) setText("sEsp", "LOST", "bad"); else setText("sEsp", "-", "muted");
+    const rs = {start: ["진행 중", "warn"], done: ["완료", "ok"], failed: ["실패", "bad"]}[st.rescue];
+    rs ? setText("sRescue", rs[0], rs[1]) : setText("sRescue", "-", "muted");
+    setText("sLock", st.reset_lock ? "ON" : "OFF", st.reset_lock ? "bad" : "");
+  }
+  if (!d || d.online == null) setText("sPi", "-", "muted");
+  else setText("sPi", d.online ? "온라인" : "오프라인", d.online ? "ok" : "bad");
+  $("sAge").textContent = st ? ago(st.status_ts || st.updated_at) : "-";
+  renderSteps(st, lv);
+}
+function renderSteps(st, lv) {
+  let idx = -1;
+  if (lv === "normal") idx = 0;
+  else if (lv === "warning") idx = 1;
+  else if (lv === "danger") idx = st && st.rescue === "done" ? 5 : st && st.rescue === "start" ? 4 : 2;
+  const box = $("steps"); box.textContent = "";
+  STEPS.forEach((s, i) => {
+    if (i) box.appendChild(el("i", null, "›"));
+    let cls = "";
+    if (i === idx) cls = "active" + (lv === "danger" && i === 2 ? " red" : "");
+    else if (i < idx) cls = "done";
+    box.appendChild(el("span", cls, s));
+  });
+  $("faultNote").textContent = lv === "fault" ? "고장 상태: 장치 점검이 필요합니다. 원인은 이벤트 로그를 확인하세요." :
+    (st && st.rescue === "failed" ? "출발층 복귀에 실패했습니다. 현장 확인이 필요합니다." : "");
+}
+function renderLog() {
+  const body = $("logBody"); body.textContent = "";
+  if (!events.length) { const tr = el("tr"); const td = el("td", "muted", selected ? "이벤트 없음" : "-"); td.colSpan = 6; tr.appendChild(td); body.appendChild(tr); return; }
+  for (const e of events) {
+    const tr = el("tr", shownClipKey && e.clip_key === shownClipKey ? "cur" : "");
+    tr.appendChild(el("td", null, kst(evTime(e))));
+    const td2 = el("td"); td2.appendChild(el("span", "badge bg-" + (e.event || "none"), LEVEL[e.event] || e.event || "-")); tr.appendChild(td2);
+    tr.appendChild(el("td", "muted", (LEVEL_KO[e.prev] || e.prev || "-") + " → " + (LEVEL_KO[e.event] || e.event || "-")));
+    tr.appendChild(el("td", null, trig(e.trigger)));
+    tr.appendChild(el("td", null, e.car && e.car.floor != null ? e.car.floor + "F" : "-"));
+    const td6 = el("td");
+    if (e.clip_key) { const b = el("button", "small", "▶ 보기"); b.onclick = () => { pinnedClip = e.clip_key; renderClip(); renderLog(); }; td6.appendChild(b); }
+    else td6.textContent = "-";
+    tr.appendChild(td6);
+    body.appendChild(tr);
+  }
+}
+function renderClip() {
+  const withClip = events.filter(e => e.clip_key);
+  let e = pinnedClip ? withClip.find(x => x.clip_key === pinnedClip) : null;
+  if (!e) { pinnedClip = null; e = withClip[0]; }
+  const box = $("clipBox"), cap = $("clipCap");
+  $("clipTitle").textContent = pinnedClip ? "판단 근거 클립 · 선택한 이벤트" : "판단 근거 클립 · 최근 위험";
+  if (!e) {
+    if (shownClipKey !== "") { box.textContent = ""; box.appendChild(el("div", "empty", selected ? "최근 위험 클립이 없습니다" : "기기를 선택하세요")); shownClipKey = ""; }
+    cap.textContent = ""; return;
+  }
+  cap.textContent = kst(evTime(e)) + " · " + trig(e.trigger) + (e.car && e.car.floor != null ? " · " + e.car.floor + "F" : "") + " · 앞 10초 / 뒤 5초";
+  if (shownClipKey === e.clip_key) return;            // 같은 클립이면 재생 중인 영상을 건드리지 않음
+  shownClipKey = e.clip_key;
+  box.textContent = "";
+  if (DEMO) { box.appendChild(demoPicture(e)); return; }
+  const v = el("video"); v.controls = true; v.playsInline = true; v.preload = "metadata"; v.muted = true;
+  v.poster = e.thumb_url; v.src = e.clip_url;
+  v.onerror = () => {                                  // 아직 업로드 전이거나 링크 만료 → 사진, 잠시 뒤 다시
+    box.textContent = "";
+    const img = el("img"); img.src = e.thumb_url; img.alt = "danger 순간";
+    img.onerror = () => { box.textContent = ""; box.appendChild(el("div", "empty", "클립 준비 중입니다 (업로드까지 수십 초)\n잠시 뒤 자동으로 다시 불러옵니다")); };
+    box.appendChild(img);
+    cap.textContent += " · 영상 준비 중";
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(() => { shownClipKey = null; refreshEvents(); }, 15000);
+  };
+  box.appendChild(v);
+}
+function downloadCsv() {
+  const rows = [["time_kst", "device", "event", "prev", "state", "trigger", "floor", "action", "clip_key"]];
+  for (const e of events) rows.push([kst(evTime(e)), selected, e.event, e.prev, e.state, e.trigger,
+    e.car && e.car.floor != null ? e.car.floor : "", e.action, e.clip_key || ""]);
+  const csv = "﻿" + rows.map(r => r.map(x => '"' + String(x == null ? "" : x).replace(/"/g, '""') + '"').join(",")).join("\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], {type: "text/csv;charset=utf-8"}));
+  a.download = (selected || "elevator") + "_events.csv"; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// ------------------------------------------------------------------ 토큰
+function showLogin(msg) { $("loginErr").textContent = msg || ""; $("login").style.display = "flex"; $("tokenInput").focus(); }
+$("loginBtn").onclick = () => { token = $("tokenInput").value.trim(); store("esd_token", token); $("login").style.display = "none"; refreshOverview(); };
+$("tokenInput").onkeydown = e => { if (e.key === "Enter") $("loginBtn").click(); };
+$("tokenBtn").onclick = () => showLogin("");
+$("followBtn").onclick = () => { if (devices.length) select(devices[0].device_id, true); };
+$("csvBtn").onclick = downloadCsv;
+
+// ------------------------------------------------------------------ 데모 (?demo=1)
+function demoPicture(e) {
+  const ns = "http://www.w3.org/2000/svg", s = document.createElementNS(ns, "svg");
+  s.setAttribute("viewBox", "0 0 280 158"); s.style.width = "100%"; s.style.height = "100%";
+  s.innerHTML = '<rect width="280" height="158" fill="#111827"/><path d="M10 6 L75 30 H205 L270 6 V152 L205 128 H75 L10 152Z" fill="#334155" stroke="#64748b"/>' +
+    '<rect x="75" y="30" width="130" height="98" fill="#475569"/><path d="M140 30V128" stroke="#94a3b8" stroke-width="2"/>' +
+    '<rect x="112" y="44" width="56" height="96" fill="none" stroke="#f87171" stroke-width="2"/><circle cx="140" cy="60" r="10" fill="#94a3b8"/>' +
+    '<g stroke="#cbd5e1" stroke-width="6" stroke-linecap="round"><path d="M140 73V102 M140 78L158 90 M140 78L141 98 M140 102L128 132 M140 102L150 132"/></g>' +
+    '<path d="M158 90 L140 82" stroke="#fbbf24" stroke-width="1.5" stroke-dasharray="3 2"/>' +
+    '<text x="12" y="16" fill="#fff" font-size="9">CAM 01 · DEMO CLIP</text><text x="12" y="150" fill="#fecaca" font-size="9">DANGER · ' + kst(evTime(e)).slice(-8) + '</text>';
+  return s;
+}
+let demoT0 = Date.now();
+function demoApi(path) {
+  const t = Date.now(), m = 60000;
+  const ev = (dev, ago, event, prev, state, trigger, floor, clip) => ({device_id: dev, event_id: dev + "-" + (t - ago), event_ts: t - ago,
+    timestamp: t - ago + 40, event, prev, state, trigger, car: {moving: event !== "normal", floor}, action: event === "danger" ? "emergency_stop_return" : "resume",
+    clip_key: clip ? "clips/" + dev + "/demo/" + (t - ago) + ".mp4" : undefined});
+  const E = {
+    elevator_pi_01: [ev("elevator_pi_01", 0.4 * m, "danger", "warning", "DANGER_MOVING", "beam,vision", 3, true),
+      ev("elevator_pi_01", 0.5 * m, "warning", "normal", "SLOW_OBSERVE", "beam", 3),
+      ev("elevator_pi_01", 26 * m, "normal", "danger", "DOOR_OPEN", "emergency_reset", 1),
+      ev("elevator_pi_01", 31 * m, "danger", "warning", "DANGER_MOVING", "beam,vision", 4, true),
+      ev("elevator_pi_01", 31.2 * m, "warning", "normal", "SLOW_OBSERVE", "beam", 4)],
+    elevator_pi_02: [ev("elevator_pi_02", 12 * m, "normal", "warning", "MONITORING", "tick", 5),
+      ev("elevator_pi_02", 12.3 * m, "warning", "normal", "SLOW_OBSERVE", "beam", 5)],
+    elevator_pi_03: [ev("elevator_pi_03", 190 * m, "normal", "fault", "DOOR_OPEN", "pose:0", 1),
+      ev("elevator_pi_03", 195 * m, "fault", "normal", "FAULT", "vision_timeout", 1)]
+  };
+  const S = {
+    elevator_pi_01: {level: "danger", state: "DANGER_MOVING", floor: 2, dir: "down", door: "closed", car: "moving",
+      beam: {broken: false, latched: true}, esp32: true, rescue: "start", reset_lock: true, status_ts: t - 3000},
+    elevator_pi_02: {level: "normal", state: "MONITORING", floor: 4, dir: "up", door: "closed", car: "moving",
+      beam: {broken: false, latched: false}, esp32: true, rescue: "none", reset_lock: false, status_ts: t - 8000},
+    elevator_pi_03: {level: "normal", state: "DOOR_OPEN", floor: 1, dir: "stop", door: "open", car: "stopped",
+      beam: {broken: false, latched: false}, esp32: false, rescue: "none", reset_lock: false, status_ts: t - 190 * m}
+  };
+  const online = {elevator_pi_01: true, elevator_pi_02: true, elevator_pi_03: false};
+  if (path.startsWith("/api/overview"))
+    return Promise.resolve({server_ts: t, devices: Object.keys(S).map(k => ({device_id: k, status: S[k], online: online[k], last_event: E[k][0]}))});
+  const dev = new URLSearchParams(path.split("?")[1]).get("device");
+  return Promise.resolve({server_ts: t, device_id: dev, events: E[dev] || []});
+}
+
+// ------------------------------------------------------------------ 시작
+if (DEMO) { $("demoTag").textContent = " · 데모 데이터"; $("tokenBtn").style.display = "none"; }
+token = load("esd_token");
+if (!DEMO && !token) showLogin(""); else refreshOverview();
+setInterval(() => { if (DEMO || token) refreshOverview(); }, 3000);
+setInterval(() => { if (DEMO || token) refreshEvents(); }, 10000);
+setInterval(() => { renderList(); if (selected) $("sAge").textContent = ago(((devices.find(x => x.device_id === selected) || {}).status || {}).status_ts); }, 1000);
+</script>
+</body>
+</html>
