@@ -195,9 +195,11 @@ class BeamUdp:
         return [(m.ts, t, m.value) for m in self.sub.poll()
                 if isinstance(m, DeviceEvent) and m.kind == "beam"]
 
-    def current(self, timeout: float = 1.0) -> Optional[str]:
+    def current(self, timeout: float = 1.0, bridge=None) -> Optional[str]:
         end, last = now() + timeout, None
         while now() < end:
+            if bridge:
+                bridge.poll()
             for _, _, v in self.poll():
                 last = v
             if last:
@@ -279,12 +281,12 @@ class Cloud:
                 raise SystemExit("--cloud aws 는 --aws-endpoint 또는 AWS_IOT_ENDPOINT 가 필요합니다")
             self.link = TimedCloud(endpoint, thing, cert_dir, verbose=False)
 
-    def wait_connected(self, timeout: float = 20.0) -> bool:
+    def wait_connected(self, timeout: float = 20.0, bridge=None) -> bool:
         if not self.link:
             return True
         end = now() + timeout
         while now() < end and not self.link.connected:
-            time.sleep(0.1)
+            keepalive(bridge, 0.1)
         return self.link.connected
 
     def on_change(self, m: StateChange, floor) -> Optional[dict]:
@@ -419,12 +421,18 @@ class Trial:
         return self.res
 
     def _wait_ready(self, out_q, proc):
+        end = now() + 120
         while True:
             try:
-                msg = out_q.get(timeout=120)
+                msg = out_q.get(timeout=0.05)
             except queue.Empty:
-                self.res["error"] = "vision_not_ready"
-                return None
+                if self.bridge:                                 # 모델을 읽는 동안에도 하트비트 유지
+                    self.bridge.poll()
+                    esp_log(self.bridge)
+                if now() > end:
+                    self.res["error"] = "vision_not_ready"
+                    return None
+                continue
             if msg[0] == "ready":
                 self.door = DoorGeometry.from_config(self.cfg)
                 return msg[1]
@@ -477,7 +485,7 @@ class Trial:
                 self._clip_q.put(("cut",))
                 continue
             if kind == "_prompt":
-                log(f"  ▶ [{self.name}] 출발 버튼 " + ("지금!" if value == "0" else f"{value}…"))
+                log(f"  ▶ [{self.name}] 출발(execute) 버튼 " + ("지금!" if value == "0" else f"{value}…"))
                 continue
             inputs.append((ts, "device", DeviceEvent(ts, kind, value), src))
         if self.beams_gpio:
@@ -485,7 +493,9 @@ class Trial:
                 # 해석에는 받은 시각으로 넣고(실제 시스템과 같음), 지연은 센서가 값을 확정한 시각부터 잰다
                 inputs.append((sensor_ts, "device", DeviceEvent(recv_ts, "beam", value), "beam_sensor"))
         if self.bridge:
-            for ev in self.bridge.poll():
+            evs = self.bridge.poll()
+            esp_log(self.bridge)
+            for ev in evs:
                 if not (ev.kind == "door" and self.t_departed is None):   # 출발 전 문은 시나리오 기준
                     inputs.append((ev.ts, "device", ev, "esp32"))
                 if ev.kind in ("car", "door", "rescue", "fault"):
@@ -714,6 +724,33 @@ class Trial:
         return total
 
 
+# ====================================================================== ESP32 하트비트 유지 · 로그
+_esp_log_n = 0
+
+
+def esp_log(bridge) -> List[str]:
+    """ESP32 가 보낸 '#' 디버그 줄(출발 막힘 이유·목표층 등)을 화면에 찍고 돌려준다."""
+    global _esp_log_n
+    if not bridge:
+        return []
+    new = [m for _, m in bridge.link.log[_esp_log_n:]]
+    _esp_log_n = len(bridge.link.log)
+    for m in new:
+        if m.startswith("#") or "link" in m:
+            log(f"    esp32 {m}")
+    return new
+
+
+def keepalive(bridge, seconds: float) -> None:
+    """기다리는 동안에도 Pi 하트비트를 보낸다 (600 ms 끊기면 ESP32 가 출발을 막음: departure blocked: no_pi)."""
+    end = now() + seconds
+    while now() < end:
+        if bridge:
+            bridge.poll()
+            esp_log(bridge)
+        time.sleep(0.02)
+
+
 # ====================================================================== 시험 사이: 리셋·대기
 def operator_reset(bridge, a) -> None:
     """관리자 리셋: st=normal (펌웨어는 복귀가 끝나면 es 해제) + 고장이면 {"cmd":"reset"}."""
@@ -722,12 +759,30 @@ def operator_reset(bridge, a) -> None:
         bridge._write(json.dumps({"cmd": "reset"}, separators=(",", ":")) + "\n")
 
 
+def preselect_target(bridge, a) -> None:
+    """사람이 출발할 때: 목표층(select)은 영상 전에 미리 맞춰 두고, '지금!' 에는 출발(execute)만 누르게 한다.
+    펌웨어는 목표층 == 현재층이면 출발 대신 문을 연다. 리셋({"cmd":"reset"})은 목표층을 현재층으로 되돌린다."""
+    cur = bridge.link.snapshot.get("fl") or 1
+    target = a.target_floor or (MAX_FLOOR if cur <= 3 else MIN_FLOOR)
+    k = (target - cur) % (MAX_FLOOR - MIN_FLOOR + 1)
+    log(f"  ● 지금 {cur}층 → 목표 {target}층: select 버튼을 {k}번 눌러 주세요 (출발 버튼은 아직 누르지 마세요)")
+    end = now() + 60
+    while now() < end:
+        bridge.poll()
+        if any(m.strip("# ").startswith(f"target {target}") for m in esp_log(bridge)):
+            log(f"  ● 목표 {target}층 확인. 영상을 시작합니다 — '지금!' 에 출발(execute) 버튼")
+            return
+        time.sleep(0.02)
+    log("  ※ 'target' 확인을 받지 못함 — 그대로 진행 (출발하지 않으면 not_departed)")
+
+
 def wait_idle(bridge, timeout: float = 30.0, stable_s: float = 1.5) -> bool:
     """다음 시험 전: 카 정지 · 문 닫힘 · 연결됨이 stable_s 동안 이어짐 (도착 직후 문이 열리기 전 순간을 피함)."""
     end = now() + timeout
     since = None
     while now() < end:
         bridge.poll()
+        esp_log(bridge)
         idle = bridge.link.link_up and bridge.link.car == "stopped" and bridge.link.door == "closed"
         if not idle:
             since = None
@@ -780,9 +835,11 @@ def open_bridge(a):
     while now() < end and (br.link.door is None or br.link.car is None or "fl" not in br.link.snapshot):
         br.poll()
         time.sleep(0.02)
+    global _esp_log_n
     for _, m in br.link.log:
         if m.startswith("#"):
             log(f"  esp32 {m}")
+    _esp_log_n = len(br.link.log)
     if br.link.door is None or br.link.car is None:
         br._write('{"hb":0,"st":"normal"}\n')                  # Pi 복귀로 보고 → 상태를 다시 보냄
         end = now() + 2
@@ -874,7 +931,7 @@ def main(argv=None) -> int:
     elif kind != "scenario":
         sys.exit(f"--beam 을 모름: {a.beam}")
     if beams_gpio:
-        cur = beams_gpio.current(2.0)
+        cur = beams_gpio.current(2.0, bridge)
         log(f"빔 지금 값: {cur or '받지 못함'}" + ("  ※ 빔이 끊겨 있으면 시험마다 바로 래치된다" if cur == "broken" else ""))
     presser = None
     if bridge and a.esp32 != "fake" and a.depart != "prompt":
@@ -887,7 +944,7 @@ def main(argv=None) -> int:
         else:
             sys.exit(f"--depart 를 모름: {a.depart}")
     cloud = Cloud(a.cloud, a.thing, a.aws_endpoint, a.cert_dir)
-    if not cloud.wait_connected():
+    if not cloud.wait_connected(bridge=bridge):
         log("※ AWS 연결이 아직 안 됨 — 이벤트는 큐에 쌓였다가 연결되면 나간다 (ack 시간은 그만큼 길게 나옴)")
 
     log(f"결과 폴더: {os.path.relpath(run_dir, ROOT)}  영상 {len(videos)}편 × {a.repeat}회  "
@@ -906,6 +963,8 @@ def main(argv=None) -> int:
                     log("  ESP32 가 준비되지 않음 (카 정지·문 닫힘·연결) — 건너뜀")
                     rec.row("results", {"video": name, "error": "esp32_not_idle"})
                     continue
+                if bridge and mode == "hw" and not presser and sc["t_move"] is not None:
+                    preselect_target(bridge, a)
                 trial = Trial(a, v, cfg, rules, sc, bridge, beams_gpio, presser, cloud, rec, run_dir)
                 r = trial.run()
                 r["repeat"] = rep
