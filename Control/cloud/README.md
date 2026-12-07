@@ -11,7 +11,7 @@
 Pi (Control/pi)
  ├─ cloud_link.py ──MQTT/TLS──▶ IoT Core  elevator/<thing>/event
  │                                ├─ Rule elevator_event_to_ddb ─▶ DynamoDB elevator_events ─▶ Grafana Cloud
- │                                └─ Rule elevator_alert_to_sns ─▶ SNS elevator_alerts ─▶ 이메일 (danger·fault)
+ │                                └─ Rule elevator_alert_to_sns ─▶ Lambda elevator_alert_notify ─▶ SNS elevator_alerts ─▶ 이메일 (danger·fault)
  └─ clip_recorder.py ──(IoT 인증서 → 임시 키)──▶ S3 elevator-clips-<계정ID>/clips/<thing>/…mp4
                                                      ▲
                        Grafana clip_key 클릭 ─▶ Lambda elevator_clip_link ─▶ 5분 임시 링크
@@ -53,12 +53,13 @@ Pi (Control/pi)
 | IoT Core Thing | `elevator_pi_01` | 인증서 자동 생성 (저장소 밖 `~/.aws-iot/elevator_pi_01/`) | |
 | IoT 정책 | `elevator_pi_policy` | 자기 client ID·토픽만, 역할 별칭 사용 | `aws/iot_policy_elevator_pi.json` |
 | IoT Rule | `elevator_event_to_ddb` | 전부 DynamoDB 로 | `aws/iot_rule_event_to_ddb.sql` |
-| IoT Rule | `elevator_alert_to_sns` | danger·fault 만 SNS 로 | `aws/iot_rule_alert_to_sns.sql` |
+| IoT Rule | `elevator_alert_to_sns` | danger·fault 만 Lambda `elevator_alert_notify` 로 | `aws/iot_rule_alert_to_sns.sql` |
 | DynamoDB | `elevator_events` | PK `device_id`(문자열), SK `timestamp`(**숫자**), provisioned 5/5 · auto scaling 끔, TTL `expire_at` | |
 | SNS | `elevator_alerts` | 표준, 이메일 구독 | |
 | S3 | `elevator-clips-<계정ID>` | 퍼블릭 차단, 수명 주기 `clips/` 90일 만료 | |
 | IAM 역할 | `elevator_clip_upload_role` | 신뢰: IoT 자격 증명 공급자, 권한: 자기 폴더 PutObject | `aws/iam_clip_upload_trust.json`, `aws/iam_clip_upload_policy.json` |
 | IoT 역할 별칭 | `elevator_clip_upload_alias` | → `elevator_clip_upload_role`, 3600초 | |
+| Lambda | `elevator_alert_notify` | Python 3.12, 이메일 제목·본문 만들어 SNS 발행. 환경 변수 `TOPIC_ARN`·`CLIP_LINK_URL`·`CLIP_TOKEN` | `lambda/elevator_alert_notify/lambda_function.py`, `aws/iam_lambda_alert_notify_policy.json` |
 | Lambda | `elevator_clip_link` | Python 3.12, 함수 URL(인증 NONE + 토큰), 환경 변수 `BUCKET`·`TOKEN` | `lambda/elevator_clip_link/lambda_function.py`, `aws/iam_lambda_clip_read_policy.json` |
 | Grafana Cloud | DynamoDB 데이터소스 | Default Region `ap-northeast-2` | |
 
@@ -92,6 +93,26 @@ python -m door_control.cloud_link                           # 가짜 상태 변�
 python -m door_control.clip_recorder --video ../../Vision/videos/leash/cam03_leash_drag.mp4 --at 6 --dry-run
 python -m door_control.clip_recorder --video ../../Vision/videos/leash/cam03_leash_drag.mp4 --at 6   # S3 업로드
 ```
+
+## 알림 메일
+
+```
+제목: [DANGER] elevator_pi_01 F1 emergency stop
+
+[DANGER] 위험 — 끼임 끌림 의심
+
+기기   : elevator_pi_01
+층     : 1층
+시각   : 2026-12-04 09:49:39 (KST)
+원인   : 위쪽 빔 끊김 + 비전 확인
+조치   : 비상정지 후 출발층 복귀
+
+판단 근거 클립 (앞 10초 · 뒤 5초):
+https://<clip_link 함수URL>/?key=clips/elevator_pi_01/2026/12/04/<event_id>.mp4&token=<TOKEN>
+```
+
+SNS 이메일 제목은 ASCII 로만 쓴다 (한글이면 오류 문구로 바뀔 수 있음). 클립 링크는 열 때마다 새 임시 링크를 만들므로 메일을 나중에 열어도 90일 동안 동작한다.
+`CLIP_TOKEN` 은 `elevator_clip_link` 의 `TOKEN` 과 같은 값이다. 토큰을 바꾸면 두 Lambda 와 Grafana 데이터 링크를 같이 바꾼다.
 
 ## Grafana 대시보드
 
