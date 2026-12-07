@@ -44,6 +44,9 @@ from .stabilizer import Stabilizer
 
 LEVEL_NAMES = {0: "NORMAL", 1: "OBSERVE", 2: "CAUTION", 3: "DANGER"}
 
+HUG_SPAN = 0.6  # 두 손목 간격 / 몸통 이하
+HUG_SIDE = 0.6  # 손목이 몸통 가운데에서 가로로 이 이하
+
 DEFAULT_RULES = {
     "kp_conf": 0.35,  # 이보다 신뢰도가 낮은 키포인트는 없는 것으로 본다
     "window_s": 1.5,  # 판단에 쓰는 최근 시간 창
@@ -90,6 +93,8 @@ DEFAULT_RULES = {
     "yank_reach": 1.1,  # 손목이 어깨보다 이만큼(몸통 단위) 문쪽에 있으면 '확 당김' (3단계)
     "spread_ratio": 2.5,  # >0: 두 손목이 어깨 높이에서 몸통의 이 배수 이상 벌어지면 '양팔 벌림'(회전·춤) (0=끔)
     "spread_window_s": 1.5,  # 최근 이 시간 안에 양팔 벌림이 있었으면 수준을 최대 CAUTION(2)으로 제한
+    "back_lean_floor_m": 0.35,  # [바닥 보정 시] 발이 문턱에서 이 거리(m) 안일 때만 "문에 기댐"으로 본다
+    "floor_torso_m": 0.5,  # [바닥 보정 시] 바닥 거리(m)를 몸통 단위로 바꿀 때 쓰는 몸통 길이(m). drag_speed 등 기존 임계값을 그대로 쓰려고
 }
 
 
@@ -155,6 +160,10 @@ class Measure:
     wrist_span: Optional[float] = (
         None  # 두 손목 가로 간격 / 몸통 (두 손목이 어깨 높이 근처일 때만)
     )
+    hug: bool = False  # 두 손목이 가슴 앞에 모여 있음 = 뭔가를 안고 있음 (강아지, 가방)
+    d_floor: Optional[float] = (
+        None  # [바닥 보정 시] 발 위치 → 문턱 '바닥 거리' / floor_torso_m. 문쪽 이동 속도는 이걸로 잰다
+    )
 
 
 def measure(
@@ -163,6 +172,8 @@ def measure(
     door: DoorGeometry,
     conf: float,
     torso_hist: Optional[Deque[float]] = None,
+    aspect: float = 1.0,
+    floor_torso_m: float = 0.5,
 ) -> Optional[Measure]:
     """한 프레임의 측정값.
 
@@ -188,10 +199,29 @@ def measure(
         w = _pt(kp, arm[2], conf)
         if w is not None:
             wrists[name] = door.signed_distance(w) / torso
+    la, ra = _pt(kp, K.L_ANKLE, conf), _pt(kp, K.R_ANKLE, conf)
+    fl = getattr(door, "floor", None)
+    # 바닥 보정이 있으면 '문 쪽'을 화면 문틈 선 대신 바닥에서 계산한다 (카메라 각도와 무관).
+    # 발 위치(두 발목 중점) → 정규화 좌표로 되돌려 바닥 좌표로 변환
+    # 두 발목이 다 보일 때만 쓴다 (한쪽만 보이면 발 위치가 튀어서 가짜 속도가 생김)
+    foot = None
+    if fl is not None and la is not None and ra is not None:
+        f = (la + ra) / 2
+        foot = (float(f[0] / aspect), float(f[1]))
+    normal = fl.image_inward(foot, aspect) if foot is not None else door.normal
     up = sh - hip
-    lean = (
-        float(np.dot(up, door.normal) / (np.linalg.norm(up) + 1e-9)) if full else None
-    )
+    if foot is None:
+        lean = (
+            float(np.dot(up, normal) / (np.linalg.norm(up) + 1e-9)) if full else None
+        )
+    else:
+        # 바닥 방식: 똑바로 선 자세(화면 위쪽)를 0 으로 놓고 '문 쪽' 성분을 잰다.
+        # 정면 카메라는 문 쪽이 화면 위아래 방향이라 그냥 재면 서 있기만 해도 기운 것처럼 나온다
+        lean = (
+            float(np.dot(up / (np.linalg.norm(up) + 1e-9) - np.array([0.0, -1.0]), normal))
+            if full
+            else None
+        )
     d_hip = (
         door.signed_distance(hip) / torso
         if (lh is not None and rh is not None)
@@ -202,10 +232,16 @@ def measure(
         if (ls is not None and rs is not None)
         else None
     )
-    la, ra = _pt(kp, K.L_ANKLE, conf), _pt(kp, K.R_ANKLE, conf)
     both = la is not None and ra is not None
     d_ank = door.signed_distance((la + ra) / 2) / torso if both else None
-    gait_sig = float(np.dot(la - ra, door.normal)) / torso if both else None
+    if fl is not None:
+        # 걸음: 두 발 간격의 '카 안쪽' 성분을 바닥에서 잼 (정면 카메라에서도 앞뒤 발이 보임)
+        gait_sig = (fl.floor_delta_inward((ra[0] / aspect, ra[1]), (la[0] / aspect, la[1])) / floor_torso_m
+                    if both else None)
+        d_floor = fl.door_distance(foot) / floor_torso_m if foot is not None else None
+    else:
+        gait_sig = float(np.dot(la - ra, door.normal)) / torso if both else None
+        d_floor = None
     lw, rw = _pt(kp, K.L_WRIST, conf), _pt(kp, K.R_WRIST, conf)
     wrist_span = None
     if (
@@ -215,7 +251,16 @@ def measure(
         and abs(rw[1] - sh[1]) / torso <= 0.6
     ):
         wrist_span = float(abs(lw[0] - rw[0]) / torso)
-    return Measure(ts, torso, d_hip, d_sh, wrists, lean, d_ank, gait_sig, wrist_span)
+    # 안고 있음: 두 손목이 서로 가깝고, 어깨와 엉덩이 사이 높이에서 몸통 가로 범위 안에 있음
+    hug = False
+    if lw is not None and rw is not None and full:
+        mid = (sh + hip) / 2
+        hug = bool(
+            np.linalg.norm(lw - rw) / torso <= HUG_SPAN
+            and all(sh[1] - 0.2 * torso <= w[1] <= hip[1] for w in (lw, rw))
+            and all(abs(w[0] - mid[0]) / torso <= HUG_SIDE for w in (lw, rw))
+        )
+    return Measure(ts, torso, d_hip, d_sh, wrists, lean, d_ank, gait_sig, wrist_span, hug, d_floor)
 
 
 # --------------------------------------------------------------- 사람별 상태
@@ -284,7 +329,7 @@ class PoseAnalyzer:
                 kp = st.smoother(kp, pf.ts)
             if st.torso_hist is None:
                 st.torso_hist = deque(maxlen=int(self.r["torso_median_n"]))
-            m = measure(kp, pf.ts, door, self.r["kp_conf"], st.torso_hist)
+            m = measure(kp, pf.ts, door, self.r["kp_conf"], st.torso_hist, aspect, self.r["floor_torso_m"])
             st.last_ts = pf.ts
             if m is not None:
                 st.hist.append(m)
@@ -389,7 +434,10 @@ class PoseAnalyzer:
         flags["walking"] = walking
 
         # ---- 엉덩이 속도 (문쪽 = d 감소 = 음수 기울기)
-        hip_pts = [(m.ts, m.d_hip) for m in vw if m.d_hip is not None]
+        if self.door.floor is not None:  # 바닥 보정: 발 위치의 바닥 거리로 문쪽 속도를 잰다 (옆걸음은 0)
+            hip_pts = [(m.ts, m.d_floor) for m in vw if m.d_floor is not None]
+        else:
+            hip_pts = [(m.ts, m.d_hip) for m in vw if m.d_hip is not None]
         hip_v = (
             -slope(np.array([a for a, _ in hip_pts]), np.array([b for _, b in hip_pts]))
             if hip_pts
@@ -434,8 +482,10 @@ class PoseAnalyzer:
 
         # ---- 버팀: 상체를 문 반대쪽으로 기울인 채 유지
         brace_win = self._recent(st, r["brace_s"])
+        hugging = sum(m.hug for m in brace_win) * 2 > len(brace_win)  # 창의 절반 넘게 안고 있음
         brace_now = (
-            cur_d is not None
+            not hugging
+            and cur_d is not None
             and cur_d >= r["lean_away"]
             and len(brace_win) >= 2
             and all(
@@ -458,6 +508,10 @@ class PoseAnalyzer:
             if gait is not None or r["drag_speed_nogait"] is None
             else r["drag_speed_nogait"]
         )
+        if hugging and r["drag_speed_nogait"] is not None:
+            # 뭔가를 안고 있으면(두 손목이 가슴 앞) 어깨선이 가려져 기울기를 믿기 어렵다.
+            # 끌림으로 보려면 더 빠르게 문 쪽으로 움직여야 한다 (실제 끌림은 금방 이 속도를 넘음)
+            drag_thr = max(drag_thr, r["drag_speed_nogait"])
         rising = False  # 문쪽으로 숙였다가 펴는 중 = 일어나는 동작
         if r["rise_delta"] > 0 and cur.lean is not None:
             hist = [m for m in st.hist if m.lean is not None]
@@ -515,6 +569,13 @@ class PoseAnalyzer:
             and abs(cur.d_sh) <= r["back_lean_dist"]
             and hands_behind
         )
+        if self.door.floor is not None and flags["leaning_on_door"]:
+            # 바닥 보정: 화면에서 어깨가 문틈 선에 겹쳐도, 발이 문턱에서 멀면 기댄 게 아니다
+            # (정면 카메라에서는 문 앞 어디에 서 있든 어깨가 문틈 선에 겹쳐 보임)
+            near = [m.d_floor for m in self._recent(st, 0.5) if m.d_floor is not None]
+            flags["leaning_on_door"] = bool(near) and (
+                min(near) * r["floor_torso_m"] <= r["back_lean_floor_m"]
+            )
 
         # 확 당김: 팔은 문쪽으로 뻗은 채 상체가 0.3초 사이 문 반대쪽으로 확 젖혀짐 (끼인 끈을 잡아당기는 순간)
         past = [

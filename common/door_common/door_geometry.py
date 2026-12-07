@@ -28,14 +28,17 @@ class DoorGeometry:
     inside_point: Tuple[float, float] = (0.5, 0.5)   # 카 안쪽에 있는 아무 점 (법선 부호 결정용)
     exclude: List[List[Tuple[float, float]]] = field(default_factory=list)   # 버튼 패널 다각형들
     ignore: List[List[Tuple[float, float]]] = field(default_factory=list)    # 거울 등 무시 영역 다각형들
+    floor: Optional[object] = None          # FloorGeometry (설정에 "floor" 가 있을 때). 있으면 자세 판단이 바닥 기준 거리를 쓴다
 
     @staticmethod
     def from_config(cfg: dict) -> "DoorGeometry":
         d = cfg["door"]
         poly = lambda key: [[tuple(p) for p in pg] for pg in d.get(key, []) if len(pg) >= 3]
+        from .floor_geometry import FloorGeometry      # 바닥 보정 (calibrate_floor.py). 없으면 None
         return DoorGeometry(tuple(d["gap_p1"]), tuple(d["gap_p2"]), d.get("zone_width", 0.12),
                             tuple(d.get("button_panel", [0, 0, 0, 0])),
-                            tuple(d.get("inside_point", [0.5, 0.5])), poly("exclude"), poly("ignore"))
+                            tuple(d.get("inside_point", [0.5, 0.5])), poly("exclude"), poly("ignore"),
+                            FloorGeometry.from_config(cfg))
 
     # ---- 기본 벡터
     @property
@@ -82,7 +85,7 @@ class DoorGeometry:
         return DoorGeometry(sx(self.p1), sx(self.p2), self.zone_width * aspect,
                             (x1 * aspect, y1, x2 * aspect, y2), sx(self.inside_point),
                             [[sx(p) for p in pg] for pg in self.exclude],
-                            [[sx(p) for p in pg] for pg in self.ignore])
+                            [[sx(p) for p in pg] for pg in self.ignore], self.floor)   # floor 는 정규화 좌표 그대로 씀
 
     def in_button_panel(self, xy: Sequence[float]) -> bool:
         x1, y1, x2, y2 = self.button_panel
@@ -96,6 +99,10 @@ class DoorGeometry:
         거울에 비친 사람은 거울 면 안에 발이 있다. 실제 사람은 바닥에 서 있으므로 걸리지 않는다.
         """
         if not self.ignore:
+            return False
+        # 발목이 하나도 안 보이면 무시하지 않는다. 다리가 가려진 실제 사람은 '가장 아래 관절'이
+        # 엉덩이나 손목이 되어 벽 높이에 찍힐 수 있다. 사람을 놓치는 쪽보다 반사를 한 번 더 보는 쪽이 안전하다
+        if not any(kp[i][2] >= conf for i in (15, 16)):
             return False
         pt = floor_point(kp, conf)
         return pt is not None and any(point_in_polygon(pt, pg) for pg in self.ignore)
