@@ -60,7 +60,13 @@ from e2e_vision import vision_worker  # noqa: E402
 
 EVENTS_JSON = os.path.join(ROOT, "Analysis", "config", "scenarios", "video_events.json")
 RULES_JSON = os.path.join(ROOT, "Analysis", "config", "rules.json")
-MIN_FLOOR, MAX_FLOOR = 1, 5
+MIN_FLOOR = 1
+FW_FLOORS = 3          # 펌웨어 MAX_FLOOR (new_elev__1.ino). select 버튼은 1→2→…→MAX→1 로 돈다. 바뀌면 --fw-floors
+
+
+def far_floor(cur: int, top: int) -> int:
+    """지금 층에서 더 멀리 갈 수 있는 끝 층 (이동 시간을 길게)."""
+    return MIN_FLOOR if cur - MIN_FLOOR > top - cur else top
 
 
 def log(msg: str) -> None:
@@ -113,7 +119,7 @@ def build_scenario(name: str, table: dict, beam_noise: bool, trip_s: Optional[fl
         if t_move is not None:
             beams.append((t_move + 0.3, "beam", 0.1))
             noise = True
-    # ESP32 없이(none) 돌릴 때: 카는 출발 trip_s 초 뒤 도착한다고 본다 (가짜 ESP32 기본 4개 층 × 2 s 와 같게)
+    # ESP32 없이(none) 돌릴 때: 카는 출발 trip_s 초 뒤 도착한다고 본다 (기본 8 s)
     if trip_s and t_move is not None and not any(k == "car" and v == "stopped" and t > t_move
                                                  for t, k, v in events):
         events = sorted(events + [[round(t_move + trip_s, 2), "car", "stopped"]], key=lambda e: e[0])
@@ -213,10 +219,11 @@ class BeamUdp:
 
 
 class Presser:
-    """출발 버튼 누르기: select 를 k 번 (목표층 올리기, 5 다음 1) → execute. 펌웨어 디바운스 50 ms."""
+    """출발 버튼 누르기: select 를 k 번 (목표층 올리기, 꼭대기 다음 1) → execute. 펌웨어 디바운스 50 ms."""
+    fw_floors = FW_FLOORS
 
     def press_to(self, target: int, cur: int, at: float) -> None:
-        k = (target - cur) % (MAX_FLOOR - MIN_FLOOR + 1)
+        k = (target - cur) % self.fw_floors
 
         def run():
             start = at - k * 0.3 - 0.3
@@ -265,6 +272,7 @@ class Cloud:
     def __init__(self, mode: str, thing: str, endpoint: Optional[str], cert_dir: Optional[str]):
         self.mode, self.thing = mode, thing
         self.link = None
+        self._status = None                                   # dry 용 StatusTracker
         if mode == "aws":
             from door_control.cloud_link import CloudLink
 
@@ -297,10 +305,19 @@ class Cloud:
         from door_control.cloud_link import to_event
         return to_event(m, time.time(), now(), self.thing, floor)
 
-    def status(self, sm, link, rescue) -> None:
-        """대시보드 상태 (바뀐 것만 전송). aws 일 때만."""
+    def status(self, sm, link, rescue) -> Optional[dict]:
+        """대시보드 상태 (바뀐 것만). aws 는 전송, dry 는 보낼 내용만 만든다."""
         if self.link:
-            self.link.update_status(sm, link, rescue)
+            return self.link.update_status(sm, link, rescue)
+        if self.mode != "dry":
+            return None
+        if self._status is None:
+            from door_control.cloud_link import StatusTracker
+            self._status = StatusTracker()
+        i = sm.inp
+        return self._status.update(sm.state, i.door, i.car, (link.snapshot.get("fl") if link else None),
+                                   i.beam_broken, sm.beam_latched, (link.link_up if link else None), rescue,
+                                   int(time.time() * 1000))
 
     def ack(self, event_id: str):
         return self.link.acks.get(event_id) if self.link else None
@@ -329,6 +346,7 @@ class Trial:
         self.st_tx: List[tuple] = []                   # (시각, st)
         self.esp_rx: List[tuple] = []                  # (시각, kind, value)
         self.cloud_sent: List[dict] = []
+        self.cloud_status: List[dict] = []                 # 대시보드 상태 (바뀔 때마다)
         self.clip_done: List[tuple] = []
         self.rescue: Optional[str] = None                 # 마지막 rescue 값 (대시보드 상태용)
         self.frames = 0
@@ -463,7 +481,7 @@ class Trial:
         a, sc = self.a, self.sc
         t_dep = self.t0 + sc["t_move"]
         cur = self.bridge.link.snapshot.get("fl") or self.bridge_floor()
-        target = a.target_floor or (MAX_FLOOR if cur <= 3 else MIN_FLOOR)
+        target = a.target_floor or far_floor(cur, a.top_floor)
         self.res.update({"floor_from": cur, "floor_to": target})
         if a.esp32 == "fake":
             self.schedule(t_dep, "_depart", str(target), "plan")
@@ -506,9 +524,9 @@ class Trial:
                     inputs.append((ev.ts, "device", ev, "esp32"))
                 if ev.kind in ("car", "door", "rescue", "fault"):
                     self.esp_rx.append((ev.ts, ev.kind, ev.value))
+                    self.event(ev.ts, "esp32_rx", f"{ev.kind}={ev.value}")
                 if ev.kind == "rescue":
                     self.rescue = ev.value
-                    self.event(ev.ts, "esp32_rx", f"{ev.kind}={ev.value}")
                 if ev.kind == "car" and ev.value == "moving" and self.t_departed is None \
                         and self.sc["t_move"] is not None and ev.ts >= self.t0:
                     self._on_departed(ev.ts)
@@ -557,7 +575,13 @@ class Trial:
         t_tick = now()
         self._outputs(self.pl.tick(t_tick), t_tick, "tick", None, now())
         self._send_state()
-        self.cloud.status(self.pl.sm, self.bridge.link if self.bridge else None, self.rescue)
+        st = self.cloud.status(self.pl.sm, self.bridge.link if self.bridge else None, self.rescue)
+        if st is not None:
+            self.cloud_status.append(st)
+            self.event(t_tick, "cloud_status",
+                       f"{st['state']} fl={st['floor']} dir={st['dir']} door={st['door']} car={st['car']} "
+                       f"beam={int(st['beam']['broken'])}/{int(st['beam']['latched'])} rescue={st['rescue']} "
+                       f"lock={int(st['reset_lock'])}")
 
     def _on_departed(self, ts: float) -> None:
         self.t_departed = ts
@@ -717,6 +741,7 @@ class Trial:
             r["note"] = (r.get("note", "") + " no_beam_noise_window").strip()
         r["vision_warn_s"] = round(self._warning_seconds(), 2)
         r["cloud_events"] = ",".join(c["event"] for c in self.cloud_sent)
+        r["cloud_status_n"] = len(self.cloud_status)
         self.rec.row("results", r)
 
     def _warning_seconds(self) -> float:
@@ -772,8 +797,8 @@ def preselect_target(bridge, a) -> None:
     """사람이 출발할 때: 목표층(select)은 영상 전에 미리 맞춰 두고, '지금!' 에는 출발(execute)만 누르게 한다.
     펌웨어는 목표층 == 현재층이면 출발 대신 문을 연다. 리셋({"cmd":"reset"})은 목표층을 현재층으로 되돌린다."""
     cur = bridge.link.snapshot.get("fl") or 1
-    target = a.target_floor or (MAX_FLOOR if cur <= 3 else MIN_FLOOR)
-    k = (target - cur) % (MAX_FLOOR - MIN_FLOOR + 1)
+    target = a.target_floor or far_floor(cur, a.top_floor)
+    k = (target - cur) % a.fw_floors
     log(f"  ● 지금 {cur}층 → 목표 {target}층: select 버튼을 {k}번 눌러 주세요 (출발 버튼은 아직 누르지 마세요)")
     end = now() + 60
     while now() < end:
@@ -881,7 +906,9 @@ def main(argv=None) -> int:
                     help="none | fake | sim[:펌웨어.ino] (실제 펌웨어를 PC 에서) | /dev/ttyUSB0")
     ap.add_argument("--baud", type=int, default=115200)
     ap.add_argument("--floor", type=int, help="실제 ESP32: 시작 전에 set_floor + reset (카가 이 층 마커 위에 있을 때)")
-    ap.add_argument("--target-floor", type=int, help="출발할 때 갈 층 (기본: 1~3층이면 5층, 아니면 1층)")
+    ap.add_argument("--top-floor", type=int, default=3, help="키트의 꼭대기 층 (기본 3)")
+    ap.add_argument("--fw-floors", type=int, default=FW_FLOORS, help="펌웨어 MAX_FLOOR (select 순환, 기본 3)")
+    ap.add_argument("--target-floor", type=int, help="출발할 때 갈 층 (기본: 1층·꼭대기 층 중 더 먼 쪽)")
     ap.add_argument("--depart", default="prompt",
                     help="실제 ESP32 출발 방법: prompt (화면 안내에 맞춰 사람이 누름) | gpio:<select>,<execute> | pipe:<경로>")
     ap.add_argument("--fake-floor-s", type=float, default=2.0, help="가짜 ESP32·시뮬레이터 한 층 이동 시간")
@@ -952,6 +979,7 @@ def main(argv=None) -> int:
             presser = PipePresser(arg)
         else:
             sys.exit(f"--depart 를 모름: {a.depart}")
+        presser.fw_floors = a.fw_floors
     cloud = Cloud(a.cloud, a.thing, a.aws_endpoint, a.cert_dir)
     if not cloud.wait_connected(bridge=bridge):
         log("※ AWS 연결이 아직 안 됨 — 이벤트는 큐에 쌓였다가 연결되면 나간다 (ack 시간은 그만큼 길게 나옴)")

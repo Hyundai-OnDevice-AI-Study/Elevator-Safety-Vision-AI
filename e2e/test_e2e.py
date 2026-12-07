@@ -45,12 +45,12 @@ def test_presser_selects_then_executes():
         def pulse(self, which):
             self.log.append(which)
     p = P()
-    p.press_to(5, 1, r.now())               # 1 → 5: select 4 번
+    p.press_to(3, 1, r.now())               # 1 → 3: select 2 번
     import time
     time.sleep(0.2)
-    assert p.log == ["select"] * 4 + ["execute"]
+    assert p.log == ["select"] * 2 + ["execute"]
     p2 = P()
-    p2.press_to(1, 5, r.now())              # 5 → 1: 한 번 (5 다음 1)
+    p2.press_to(1, 3, r.now())              # 3 → 1: 한 번 (펌웨어 MAX_FLOOR 3: 3 다음 1)
     time.sleep(0.1)
     assert p2.log == ["select", "execute"]
 
@@ -85,3 +85,7 @@ def test_report_counts(tmp_path):
     assert "재현율(끼임을 잡은 비율): 100.0% (1/1)" in text
     assert "특이도(정상을 정상으로 둔 비율): 50.0% (1/2)" in text
     assert "| ①+②+③ 입력 → 정지 확인 | 1 | 70.0 |" in text
+
+
+def test_far_floor_on_3_floor_kit():
+    assert [r.far_floor(c, 3) for c in (1, 2, 3)] == [3, 3, 1]
