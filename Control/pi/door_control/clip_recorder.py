@@ -7,7 +7,8 @@
         clips.trigger(ev["clip_key"], m.ts)               # 이벤트는 이미 보냈고, 클립은 post_s 뒤에 따로 올라간다
     clips.close()
 
-순서: 이벤트(clip_key 포함)를 즉시 보냄 → post_s 동안 계속 녹화 → ffmpeg 로 mp4(H.264) 인코딩 → S3 업로드.
+순서: 이벤트(clip_key 포함)를 즉시 보냄 → post_s 동안 계속 녹화 → danger 순간 사진(<클립>.jpg) 업로드
+      → ffmpeg 로 mp4(H.264) 인코딩 → S3 업로드.
       인코딩·업로드는 별도 스레드라 add_frame()/trigger() 는 막히지 않는다. 업로드에 실패해도 이벤트는 이미 클라우드에 있다.
 버퍼: JPEG 로 압축해 들고 있는다 (640px · 10fps · 15초 ≈ 수 MB). 시간 ts 는 door_common.now() 기준.
 권한: Pi 에 AWS 키를 두지 않는다. IoT 인증서로 자격 증명 공급자(role alias)에서 임시 키를 받아 S3 PutObject 만 한다.
@@ -74,7 +75,8 @@ class S3Uploader:
         c = self._credentials()
         s3 = boto3.client("s3", region_name=self.region, aws_access_key_id=c["accessKeyId"],
                           aws_secret_access_key=c["secretAccessKey"], aws_session_token=c["sessionToken"])
-        s3.upload_file(path, self.bucket, key, ExtraArgs={"ContentType": "video/mp4"})
+        ctype = "image/jpeg" if key.endswith(".jpg") else "video/mp4"
+        s3.upload_file(path, self.bucket, key, ExtraArgs={"ContentType": ctype})
 
 
 class ClipRecorder:
@@ -88,6 +90,7 @@ class ClipRecorder:
         self.buf: Deque[Tuple[float, bytes]] = collections.deque(maxlen=n)
         self.pending: List[Tuple[str, float]] = []           # (key, 이벤트 시각) — post_s 를 기다리는 중
         self.done: List[Tuple[str, str]] = []                # (key, 결과) 기록
+        self.snapshots: List[Tuple[str, str]] = []           # (사진 key, 결과)
         self._last_ts: Optional[float] = None
         self._jobs: "queue.Queue[Optional[Tuple[str, List[bytes]]]]" = queue.Queue()
         self._worker = threading.Thread(target=self._run, daemon=True)
@@ -124,19 +127,37 @@ class ClipRecorder:
         c, keep = self.cfg, []
         for key, t in self.pending:
             if now_ts >= t + c["post_s"]:
-                frames = [j for ts, j in self.buf if t - c["pre_s"] <= ts <= t + c["post_s"]]
-                self._jobs.put((key, frames))
+                win = [(ts, j) for ts, j in self.buf if t - c["pre_s"] <= ts <= t + c["post_s"]]
+                snap = min(win, key=lambda x: abs(x[0] - t))[1] if win else None   # danger 순간 프레임
+                self._jobs.put((key, [j for _, j in win], snap))
             else:
                 keep.append((key, t))
         self.pending = keep
 
     # ------------------------------------------------------------ 인코딩·업로드 스레드
+    def _snapshot(self, key: str, jpg: bytes) -> None:
+        """대시보드 미리보기용 사진 (<클립>.jpg). 영상보다 먼저, 따로 올린다 (실패해도 영상은 계속)."""
+        skey = key[:-4] + ".jpg" if key.endswith(".mp4") else key + ".jpg"
+        path = os.path.join(self.out_dir, os.path.basename(skey))
+        try:
+            with open(path, "wb") as f:
+                f.write(jpg)
+            if self.upload is not None:
+                self.upload(path, skey)
+                os.remove(path)
+            self.snapshots.append((skey, "uploaded" if self.upload else path))
+        except Exception as e:
+            self.snapshots.append((skey, f"error: {e}"))
+            self._log(f"사진 실패 {skey}: {e}")
+
     def _run(self) -> None:
         while True:
             job = self._jobs.get()
             if job is None:
                 break
-            key, frames = job
+            key, frames, snap = job
+            if snap is not None:
+                self._snapshot(key, snap)
             if not frames:
                 self.done.append((key, "no_frames"))
                 self._log(f"프레임 없음 {key}")

@@ -38,7 +38,7 @@ def test_window_and_decimation():
     rec, got, uploads = make()
     feed(rec, 0.0, 10.0, key="clips/a.mp4", at=5.0)
     rec.close()
-    assert uploads == ["clips/a.mp4"]
+    assert uploads == ["clips/a.jpg", "clips/a.mp4"]                 # 사진 먼저, 영상 다음
     assert got["fps"] == 10 and 29 <= got["n"] <= 31       # 앞 2초 + 뒤 1초, 30fps → 10fps
     assert rec.buf[-1][1][:2] == b"\xff\xd8"                # JPEG 로 들고 있음
 
@@ -49,7 +49,7 @@ def test_waits_for_post_window():
     assert rec.pending                                     # 뒤 1초가 아직 안 지남
     feed(rec, 5.5, 6.5)
     rec.close()
-    assert uploads == ["k"] and not rec.pending
+    assert uploads == ["k.jpg", "k"] and not rec.pending
 
 
 def test_resized_to_width():
