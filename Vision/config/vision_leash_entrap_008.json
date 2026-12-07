@@ -2,7 +2,7 @@
   "_comment": "leash_entrap_008.mp4 전용 설정. CAM_03 구도 (사람이 문틈 오른쪽으로 끌려감, 아래 주의 참고). 문틈은 여러 프레임 중간값 화면에서 어두운 틈의 가운데를 직선으로 맞춘 값.",
   "vision": {
     "video": "videos/leash/leash_entrap_008.mp4",
-    "pose_model": "models/yolo11n-pose_320_int8_static.onnx",
+    "pose_model": "models/yolo11n-pose-ft_320_int8_static.onnx",
     "input_size": 320,
     "conf_thr": 0.4,
     "iou_thr": 0.5,
