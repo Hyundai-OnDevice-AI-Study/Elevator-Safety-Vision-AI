@@ -84,6 +84,7 @@ python run_video.py Vision/videos/leash/leash_entrap_004.mp4 --config Vision/con
 python run_eval.py --quick --tests                                     # PC: 실제 펌웨어를 PC 에서 돌려 대표 6편 + 단위 테스트
 python run_eval.py                                                     # PC: 모든 영상
 python run_eval.py --hw /dev/ttyUSB0 --floor 1 --beam gpio:26 --cloud aws   # Pi + 키트 + 실제 빔 + AWS
+python run_eval.py --quick --hw /dev/ttyUSB0 --floor 1 --beam gpio:26 --cloud aws --clip s3  # Pi + 키트 + 실제 빔 + AWS(S3) + 6개의 시나리오
 ```
 
 자세한 내용은 `e2e/README.md`.
