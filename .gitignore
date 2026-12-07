@@ -12,3 +12,6 @@ out/
 *.private.key
 .aws-iot/
 .env
+# e2e 펌웨어 시뮬레이터 빌드 결과
+e2e/fw_sim/fw_sim
+e2e/fw_sim/.deps/
