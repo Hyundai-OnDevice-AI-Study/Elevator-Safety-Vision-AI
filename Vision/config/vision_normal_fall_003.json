@@ -2,8 +2,8 @@
   "_comment": "normal_fall_003.mp4 설정. 직접 촬영 영상(세로 720x1280). 문틈은 닫힌 문의 가는 세로 틈을 위(문 윗틀)부터 아래(바닥)까지 따라 맞춘 값.",
   "vision": {
     "video": "videos/normal/normal_fall_003.mp4",
-    "pose_model": "models/yolo11n-pose-ft_320_int8_static.onnx",
-    "input_size": 320,
+    "pose_model": "models/yolo11n-pose-ft256real_int8_static.onnx",
+    "input_size": 256,
     "conf_thr": 0.4,
     "iou_thr": 0.5,
     "max_persons": 5,

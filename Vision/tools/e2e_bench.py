@@ -43,6 +43,7 @@ from door_common.messages import Person, PoseFrame, round_kpts, to_json  # noqa:
 from door_analysis.pipeline import AnalysisPipeline  # noqa: E402
 from door_vision.pose_estimator import PoseEstimator  # noqa: E402
 from door_vision.tracker import IouTracker  # noqa: E402
+from door_vision.kpt_filter import KeypointFilter  # noqa: E402
 
 STAGES = ["decode", "resize", "pre", "infer", "post", "track", "msg", "analysis", "total"]
 LIFT_A = {"lift_entrap_001", "lift_entrap_003", "lift_entrap_004"}
@@ -76,6 +77,7 @@ def run_one(model_path, video, cfg, rules, threads, warmup, max_frames):
     pose = PoseEstimator(model_path, None, vc.get("conf_thr", 0.4), vc.get("iou_thr", 0.5),
                          vc.get("max_persons", 5), threads)
     tracker = IouTracker()
+    kfilter = KeypointFilter(vc.get("kpt_filter"))
     pipe = AnalysisPipeline(door, rules, door_state="closed", car_state="stopped", start_ts=0.0)
     rw = vc.get("resize_width")
     cap = cv2.VideoCapture(video)
@@ -101,9 +103,10 @@ def run_one(model_path, video, cfg, rules, threads, warmup, max_frames):
         raw = pose(frame)
         t3 = time.perf_counter()
         ids = tracker.update([r.bbox for r in raw])
+        kps = kfilter(ids, [r.bbox for r in raw], [r.kpts for r in raw], idx, int(frame.shape[1]), int(frame.shape[0]))
         t4 = time.perf_counter()
         persons = [Person(int(t), round(r.score, 3), [round(float(v), 4) for v in r.bbox],
-                          round_kpts(r.kpts.tolist())) for t, r in zip(ids, raw)]
+                          round_kpts(k.tolist())) for t, r, k in zip(ids, raw, kps)]
         pf = PoseFrame(ts=idx / vfps, frame_id=idx, persons=persons, pets=[],
                        infer_ms=round(pose.last_timing["infer_ms"], 1), source=video,
                        img_w=int(frame.shape[1]), img_h=int(frame.shape[0]))
