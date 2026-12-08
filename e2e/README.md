@@ -122,6 +122,24 @@ python -m pytest -q e2e                                         # 도구 자체 
 
 모든 시각은 Pi 의 monotonic 시계다. ESP32 쪽 시각은 Pi 가 줄을 받은 순간이다.
 
+## 데모 영상 (`--show`)
+
+실행 중에는 자세 결과·상태·이벤트를 메모리에 모으기만 하고(프레임당 리스트에 추가 한 번), 모든 시험이 끝난 뒤
+결과 폴더 `demo/` 에 오버레이 영상과 자막을 만든다. 실행 중에 영상을 다시 디코딩하거나 화면에 그리지 않으므로
+비전 처리 fps 와 안전 경로에 영향이 없다.
+
+```bash
+python run_eval.py --hw /dev/ttyUSB0 --floor 1 --beam gpio:26 --show --no-noise --depart gpio:20,21 \
+    Vision/videos/normal/<정상>.mp4 Vision/videos/leash/<위험>.mp4
+python e2e/e2e_show.py out/eval/<결과 폴더>          # 다시 만들기 (--width 로 크기)
+```
+
+- `demo/<영상>.mp4`: CCTV 영상 + 뼈대(그 프레임의 자세 결과, 자세 수준 색) + 상태 띠(NORMAL / WARNING / SLOW DOWN /
+  DANGER) + 키트 상태(층·방향·문·카·빔·ESP32 st) + 최근 이벤트. 영상 시작 1초 전부터 실제 시간과 같은 길이라
+  키트를 찍은 영상과 시각을 맞추기 쉽다. 상태는 그 시각에 시스템이 실제로 가졌던 값(실제 ESP32·빔 센서)이다.
+- `demo/<영상>.srt`: 상태 전이 한글 자막 (출발, 빔 끊김 → 감속, 끼임 확인 → 긴급 정지, 출발층 복귀, 문 열림, 관리자 리셋).
+- `demo/<영상>.json`: 기록 원본. `--repeat` 이면 `__2`, `__3` 이 붙는다.
+
 ## 태스크 구조 (`--arch`, 기본 `split`)
 
 기본은 `split` + 비전 4코어(`--vision-cpus all`)다. `mono`·`sched` 는 예전 구조와 비교할 때만 쓴다.

@@ -26,7 +26,12 @@ Pi + 실제 키트
     --tests        각 팀 단위 테스트(pytest)도 돌려 결과에 넣음
     --esp32 MODE   none | fake | sim | /dev/ttyUSB0  (기본: --hw 가 있으면 그 포트, 없으면 sim, g++ 가 없으면 fake)
     --no-noise     정상 영상에 빔 노이즈를 넣지 않음 (기본은 넣어서 오탐을 잼)
+    --show         데모 영상: 실행 중에는 기록만 하고, 끝난 뒤 결과 폴더 demo/<영상>.mp4·.srt 를 만든다
     그 밖의 옵션(--model, --repeat, --threads, --target-floor, --fake-floor-s ...)은 e2e/run_e2e.py 로 그대로 넘어간다.
+
+데모 촬영 (실제 키트·실제 빔, 고른 영상만)
+    python run_eval.py --hw /dev/ttyUSB0 --floor 1 --beam gpio:26 --show --no-noise --depart gpio:20,21 \
+        Vision/videos/normal/<정상>.mp4 Vision/videos/leash/<위험>.mp4
 
 결과: out/eval/<시각>_<모드>/EVAL.md  (+ results.csv · frames.csv · inputs.csv · events.csv)
 자세한 정의는 e2e/README.md.
@@ -142,10 +147,13 @@ def main(argv=None) -> int:
     # e2e/run_e2e.py 로 그대로 넘기는 옵션 (값이 있는 옵션은 여기 적어 둬야 값이 영상 경로로 잘못 잡히지 않는다)
     passthru = {"--repeat": int, "--threads": int, "--target-floor": int, "--top-floor": int, "--fw-floors": int,
                 "--fake-floor-s": float, "--trip-s": float, "--loop-ms": float, "--limit": int, "--tail-s": float,
-                "--vision-cpus": str, "--beam-port": int, "--pose-fifo": int}
+                "--vision-cpus": str, "--beam-port": int, "--pose-fifo": int,
+                "--show-width": int}
     for opt, typ in passthru.items():
         ap.add_argument(opt, type=typ, help="run_e2e.py 로 넘김")
     ap.add_argument("--beam-invert", action="store_true", help="run_e2e.py 로 넘김")
+    ap.add_argument("--show", action="store_true",
+                    help="데모 영상: 실행 중에는 기록만, 끝난 뒤 결과 폴더 demo/ 에 mp4·srt")
     a, extra = ap.parse_known_args(argv)
     for opt in passthru:
         v = getattr(a, opt[2:].replace("-", "_"))
@@ -153,6 +161,8 @@ def main(argv=None) -> int:
             extra += [opt, str(v)]
     if a.beam_invert:
         extra.append("--beam-invert")
+    if a.show:
+        extra.append("--show")
     bad = [v for v in a.videos if not glob.glob(v)]
     if bad:
         ap.error(f"영상·폴더가 아님: {bad} (모르는 옵션이면 --옵션=값 으로 주세요)")

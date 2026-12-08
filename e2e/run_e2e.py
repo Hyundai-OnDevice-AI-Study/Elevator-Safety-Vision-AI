@@ -57,6 +57,7 @@ from door_analysis.state import DANGER_MOVING, SLOW_OBSERVE  # noqa: E402
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from e2e_vision import pose_worker, vision_worker  # noqa: E402
+from e2e_show import DemoLog  # noqa: E402
 import e2e_sched  # noqa: E402
 
 WAKE = threading.Event()        # --arch split: 입력이 들어오면 안전 루프를 바로 깨운다 (주기 폴링 대신)
@@ -373,6 +374,8 @@ class Trial:
         self.cloud_status: List[dict] = []                 # 대시보드 상태 (바뀔 때마다)
         self.clip_done: List[tuple] = []
         self.rescue: Optional[str] = None                 # 마지막 rescue 값 (대시보드 상태용)
+        self.demo: Optional[DemoLog] = DemoLog(video, self.name) if a.show else None   # --show: 기록만 (영상은 끝난 뒤)
+        self._show_track = None
         self.frames = 0
         self.t_departed = None
         self.vision_end = None
@@ -393,6 +396,25 @@ class Trial:
     def event(self, t: float, kind: str, detail: str, **kw) -> None:
         self.rec.row("events", {"video": self.name, "t": self.rel(t), "kind": kind, "detail": detail,
                                 **{k: kw.get(k, "") for k in ("ms", "extra")}})
+        if self.demo is not None:
+            if kind == "state":                                 # 자막에 판단 근거를 붙인다 (reason=beam,vision ...)
+                ex = str(kw.get("extra", ""))
+                detail = detail + "|" + (ex.split("reason=", 1)[1].split(" ")[0] if "reason=" in ex else "")
+            self.demo.event(t, kind, detail)
+
+    def _show_state(self) -> None:
+        """--show: 데모 영상에 쓸 상태 (바뀐 것만 기록). 층·방향은 대시보드와 같은 방식(StatusTracker)으로 낸다."""
+        if self._show_track is None:
+            from door_control.cloud_link import StatusTracker
+            self._show_track = StatusTracker()
+        sm, link = self.pl.sm, (self.bridge.link if self.bridge else None)
+        i = sm.inp
+        fl = link.snapshot.get("fl") if link else None
+        self._show_track.update(sm.state, i.door, i.car, fl, i.beam_broken, sm.beam_latched,
+                                link.link_up if link else None, self.rescue, 0)
+        self.demo.state(now(), {"state": sm.state, "door": i.door, "car": i.car, "floor": fl,
+                                "dir": self._show_track._dir, "beam": bool(i.beam_broken),
+                                "latched": bool(sm.beam_latched), "rescue": self.rescue, "st": sm.esp32_state})
 
     # ---------------------------------------------------------------- 실행
     def run(self) -> Dict[str, Any]:
@@ -456,6 +478,8 @@ class Trial:
         self.t0 = now() + (2.0 if self.presser else 0.5)      # 버튼으로 출발하면 목표층 고르는 시간만큼 앞당겨 둠
         self.pl = AnalysisPipeline(self.door, self.rules, door_state=door0, car_state=car0, start_ts=self.t0)
         ctrl_q.put(("start", self.t0))
+        if self.demo is not None:
+            self.demo.start(self.t0)
 
         # 시나리오 일정
         if not self.bridge:
@@ -510,6 +534,8 @@ class Trial:
                 if pproc.is_alive():
                     pproc.terminate()
             self._fwd_stop = True
+            if self.demo is not None:
+                self.demo.save(os.path.join(self.run_dir, "demo"), now())
         self._finish()
         return self.res
 
@@ -645,6 +671,8 @@ class Trial:
                 tm = extra
                 lvl = tm["pose_res"][0] if "pose_res" in tm else (self.pl.last.level if self.pl.last else 0)
                 self.frames += 1
+                if self.demo is not None:
+                    self.demo.pose(msg, lvl)
                 self.rec.row("frames", {
                     "video": self.name, "frame": msg.frame_id, "t_cap": self.rel(tm["t_cap"]),
                     "skipped": tm["skipped"], "persons": len(msg.persons), "level": lvl,
@@ -669,6 +697,8 @@ class Trial:
         t_tick = now()
         self._outputs(self.pl.tick(t_tick), t_tick, "tick", None, now())
         self._send_state()
+        if self.demo is not None:
+            self._show_state()
         st = self.cloud.status(self.pl.sm, self.bridge.link if self.bridge else None, self.rescue)
         if st is not None:
             self.cloud_status.append(st)
@@ -1087,6 +1117,9 @@ def main(argv=None) -> int:
     ap.add_argument("--vision-cpus", default="all", choices=("rest", "all"),
                     help="sched·split 에서 비전 코어: all = 전부(기본, SCHED_FIFO 인 안전 루프가 선점), "
                          "rest = 0번 뺀 나머지 (SCHED_FIFO 권한이 없을 때)")
+    ap.add_argument("--show", action="store_true",
+                    help="데모 영상: 실행 중에는 기록만 하고, 모든 시험이 끝난 뒤 <결과>/demo/<영상>.mp4·.srt 를 만든다")
+    ap.add_argument("--show-width", type=int, default=960, help="--show 영상 폭")
     ap.add_argument("--tail-s", type=float, default=1.0, help="영상이 끝난 뒤 더 기다리는 시간")
     ap.add_argument("--max-tail", type=float, default=20.0)
     ap.add_argument("--repeat", type=int, default=1)
@@ -1197,6 +1230,10 @@ def main(argv=None) -> int:
         f.write(text)
     print("\n" + text)
     log(f"저장: {os.path.relpath(run_dir, ROOT)}/report.md")
+    if a.show:                                                  # 시험이 다 끝난 뒤라 실시간 처리에 영향 없음
+        from e2e_show import render_dir
+        log("\n데모 영상 만드는 중 (시험은 끝남)…")
+        render_dir(run_dir, a.show_width, log=log)
     return 0
 
 
