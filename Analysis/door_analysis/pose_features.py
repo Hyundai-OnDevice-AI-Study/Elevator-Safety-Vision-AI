@@ -286,6 +286,7 @@ class PersonAssessment:
     flags: Dict[str, bool]
     debug: Dict[str, float]
     raw_level: int = 0  # 이 프레임 규칙만으로 낸 순간 수준
+    kpts: Optional[list] = None  # 판정에 실제로 쓴 키포인트 (스무딩 후, 정규화 좌표) - 화면 표시용
 
 
 @dataclass
@@ -336,6 +337,9 @@ class PoseAnalyzer:
                 while st.hist and pf.ts - st.hist[0].ts > self.r["window_s"]:
                     st.hist.popleft()
             pa = self._assess(p.track_id, st)
+            kp_show = np.array(kp, dtype=np.float32)
+            kp_show[:, 0] /= aspect  # 다시 정규화 좌표로
+            pa.kpts = kp_show.tolist()
             # 양팔을 옆으로 크게 벌린 동작(회전·춤)은 끌림과 자세가 비슷해도 최대 CAUTION
             if (
                 self.r["spread_ratio"] > 0
@@ -539,7 +543,12 @@ class PoseAnalyzer:
             hip_v >= drag_thr
             and not walking
             and not rising
-            and (tilted or braced_recently)
+            and (
+                tilted
+                or braced_recently
+                # 똑바로 선 채 끌려감 (끈이 위로 당겨 몸이 기울지 않는 경우): 아주 빠를 때만 인정
+                or (r.get("drag_speed_upright") is not None and hip_v >= r["drag_speed_upright"])
+            )
         )
         flags["dragged"] = self._vote(st, "dragged", dragged_now)
 

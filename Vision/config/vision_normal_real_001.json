@@ -1,0 +1,107 @@
+{
+  "_comment": "cam03_leash_drag.mp4 전용 설정. CAM_03 구도. 문틈은 여러 프레임 중간값 화면에서 어두운 틈의 가운데를 직선으로 맞춘 값.",
+  "vision": {
+    "video": "videos/leash/cam03_leash_drag.mp4",
+    "pose_model": "models/yolo11n-pose-ft256real_int8_static.onnx",
+    "input_size": 256,
+    "conf_thr": 0.4,
+    "iou_thr": 0.5,
+    "max_persons": 5,
+    "threads": 4,
+    "realtime": true,
+    "loop": false,
+    "resize_width": 640
+  },
+  "pet": {
+    "enabled": true,
+    "model": "models/yolo11n_320.onnx",
+    "input_size": 320,
+    "conf_thr": 0.35,
+    "every_n": 3
+  },
+  "door": {
+    "gap_p1": [
+      0.7252,
+      0.01
+    ],
+    "gap_p2": [
+      0.4987,
+      0.5143
+    ],
+    "zone_width": 0.1,
+    "button_panel": [
+      0.2672,
+      0.0414,
+      0.3333,
+      0.32
+    ],
+    "inside_point": [
+      0.3919,
+      0.7257
+    ],
+    "exclude": [],
+    "ignore": [
+      [
+        [
+          0.3664,
+          0.4757
+        ],
+        [
+          0.6489,
+          0.56
+        ],
+        [
+          0.9949,
+          0.1471
+        ],
+        [
+          0.9975,
+          0.0471
+        ],
+        [
+          0.6641,
+          0.0029
+        ],
+        [
+          0.4402,
+          0.0029
+        ]
+      ]
+    ]
+  },
+  "floor": {
+    "corners": [
+      [
+        0.2524,
+        0.4693
+      ],
+      [
+        0.7476,
+        0.6053
+      ],
+      [
+        0.3952,
+        1.096
+      ],
+      [
+        -0.4048,
+        0.7387
+      ]
+    ],
+    "sill": [
+      [
+        0.3714,
+        0.4773
+      ],
+      [
+        0.6333,
+        0.552
+      ]
+    ],
+    "size_m": [
+      1.6,
+      1.5
+    ],
+    "ref_image": "vision_normal_real_001_floor_ref.png"
+  }
+}

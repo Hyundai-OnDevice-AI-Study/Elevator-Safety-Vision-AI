@@ -14,7 +14,8 @@ LEVEL_COLORS = {0: (80, 200, 80), 1: (0, 200, 255), 2: (0, 140, 255), 3: (0, 0, 
 
 
 def draw_overlay(img: np.ndarray, pf: PoseFrame, door: DoorGeometry, kp_conf: float = 0.35,
-                 assessment=None, fps: Optional[float] = None) -> np.ndarray:
+                 assessment=None, fps: Optional[float] = None, smoothed: bool = False) -> np.ndarray:
+    """smoothed=True: 판정에 쓴 스무딩 키포인트를 색으로, 비전 원래 키포인트를 얇은 회색으로 같이 그린다."""
     h, w = img.shape[:2]
     P = lambda xy: (int(xy[0] * w), int(xy[1] * h))
     out = img.copy()
@@ -25,9 +26,16 @@ def draw_overlay(img: np.ndarray, pf: PoseFrame, door: DoorGeometry, kp_conf: fl
     for pg, col in [(pg, (255, 200, 0)) for pg in door.exclude] + [(pg, (0, 128, 255)) for pg in door.ignore]:
         cv2.polylines(out, [np.array([P(p) for p in pg], np.int32)], True, col, 1)   # 하늘: 버튼, 주황: 무시
     levels = {a.track_id: a.level for a in assessment.persons} if assessment else {}
+    smooth_kp = ({a.track_id: a.kpts for a in assessment.persons if getattr(a, "kpts", None)}
+                 if (assessment and smoothed) else {})
     for p in pf.persons:
         col = LEVEL_COLORS[levels.get(p.track_id, 0)]
         kp = p.keypoints
+        if p.track_id in smooth_kp:
+            for a, b in SKELETON:  # 비전 원래 값: 얇은 회색
+                if kp[a][2] >= kp_conf and kp[b][2] >= kp_conf:
+                    cv2.line(out, P(kp[a]), P(kp[b]), (160, 160, 160), 1)
+            kp = smooth_kp[p.track_id]
         for a, b in SKELETON:
             if kp[a][2] >= kp_conf and kp[b][2] >= kp_conf:
                 cv2.line(out, P(kp[a]), P(kp[b]), col, 2)
