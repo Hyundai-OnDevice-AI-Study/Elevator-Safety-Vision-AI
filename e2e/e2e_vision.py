@@ -70,14 +70,65 @@ def report_clips(rec, out_q) -> None:
 
 
 def vision_worker(video: str, cfg: dict, out_q, ctrl_q, threads: int = 0, warmup: int = 5,
-                  clip: dict = None) -> None:
+                  clip: dict = None, sched_kw: dict = None, pose_q=None) -> None:
+    """sched_kw: 이 프로세스의 스케줄링 (--arch sched/split). pose_q: split 이면 프레임을 자세 해석 프로세스로 보냄."""
     try:
-        _run(video, cfg, out_q, ctrl_q, threads, warmup, clip)
+        if sched_kw:
+            import e2e_sched as _s
+            sched_kw = dict(sched_kw)
+            sched_kw["status"] = _s.apply(0, **sched_kw)
+        _run(video, cfg, out_q, ctrl_q, threads, warmup, clip, sched_kw, pose_q)
     except Exception:
         out_q.put(("error", traceback.format_exc()))
 
 
-def _run(video, cfg, out_q, ctrl_q, threads, warmup, clip):
+def pose_worker(cfg: dict, rules: dict, in_q, door_q, out_q, door0: str, sched_kw: dict = None) -> None:
+    """[--arch split] 자세 해석(PoseAnalyzer) 전용 프로세스. 비전 → (여기) → 안전 루프.
+    문이 열려 있으면 자세 판정을 하지 않는다 (AnalysisPipeline.handle 과 같은 규칙). 문 상태는 안전 루프가 door_q 로 알려 준다."""
+    try:
+        status = "-"
+        if sched_kw:
+            import e2e_sched as _s
+            status = _s.apply(0, **sched_kw)
+        from door_common.door_geometry import DoorGeometry
+        from door_analysis.pose_features import PoseAnalyzer
+        pa = PoseAnalyzer(DoorGeometry.from_config(cfg), rules.get("pose"))
+        door = door0
+        out_q.put(("pose_ready", status))
+        while True:
+            while True:                                         # 문 상태 갱신
+                try:
+                    door = door_q.get_nowait()
+                    if door == "open":
+                        pa.reset()
+                except queue.Empty:
+                    break
+            try:
+                msg = in_q.get(timeout=0.05)
+            except queue.Empty:
+                continue
+            if msg is None:
+                return
+            pf, tm = msg
+            t_in = time.monotonic()
+            if door == "open":
+                pa.reset()
+                res = (0, [], False, False)
+            else:
+                a = pa.update(pf, rules.get("pet"))
+                res = (a.level, sorted({x for p in a.persons for x in p.reasons if not x.startswith("hold:")}),
+                       any(p.flags.get("leaning_on_door") for p in a.persons), a.pet_near_door)
+            t_out = time.monotonic()
+            tm["hop_ms"] = (t_in - tm["t_sent"]) * 1e3          # 비전 → 자세 프로세스
+            tm["pose_ms"] = (t_out - t_in) * 1e3
+            tm["t_sent"] = t_out                                # 이후 ipc_ms 는 자세 프로세스 → 안전 루프
+            tm["pose_res"] = res
+            out_q.put(("frame", pf, tm))
+    except Exception:
+        out_q.put(("error", traceback.format_exc()))
+
+
+def _run(video, cfg, out_q, ctrl_q, threads, warmup, clip, sched_kw=None, pose_q=None):
     import cv2
 
     from door_common.door_geometry import DoorGeometry
@@ -117,9 +168,13 @@ def _run(video, cfg, out_q, ctrl_q, threads, warmup, clip):
     cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
 
     rec = make_clip_recorder(clip, out_q) if clip else None
+    if rec and sched_kw:                                        # 클립 인코딩·업로드는 낮은 우선순위
+        import e2e_sched as _s
+        _s.apply(rec._worker.native_id, nice=10)
     out_q.put(("ready", {"fps": fps, "n_frames": n_frames, "duration": n_frames / fps if fps else 0.0,
                          "model": os.path.basename(vc["pose_model"]), "threads": n_threads,
-                         "pets": pets is not None, "resize_width": rw}))
+                         "pets": pets is not None, "resize_width": rw,
+                         "sched": (sched_kw or {}).get("status", "-")}))
 
     t0 = None
     while t0 is None:                                           # 시작 신호 대기
@@ -197,7 +252,7 @@ def _run(video, cfg, out_q, ctrl_q, threads, warmup, clip):
                   "pre_ms": lt["pre_ms"], "infer_ms": lt["infer_ms"], "post_ms": lt["post_ms"],
                   "track_ms": (t4 - t3) * 1e3, "pet_ms": pet_ms, "msg_ms": (t6 - t5) * 1e3,
                   "vision_ms": (t6 - t_read0) * 1e3}
-        out_q.put(("frame", pf, timing))
+        (pose_q or out_q).put(("frame", pf, timing) if pose_q is None else (pf, timing))
         processed += 1
         if rec:
             rec.add_frame(frame, t_cap)

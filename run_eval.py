@@ -13,7 +13,16 @@ Pi + 실제 키트
     python run_eval.py --hw /dev/ttyUSB0 --floor 1 --beam gpio:26 --cloud aws --clip s3
     python run_eval.py --hw /dev/ttyUSB0 --floor 1 --depart gpio:20,21    # 출발 버튼을 Pi GPIO 로
 
+기본 구조는 ③ split (자세 해석 별도 프로세스 + SCHED_FIFO, 비전은 4코어 전부). 예전 구조와 비교할 때만 아래처럼:
+    python run_eval.py --compare-arch --quick                    # PC·Pi (펌웨어 시뮬레이터)
+    python run_eval.py --compare-arch --quick --hw /dev/ttyUSB0 --floor 1
+      ① mono  예전 구조 (비전 프로세스 + 안전 루프 하나, 스케줄링 없음)
+      ② sched + OS 스케줄링 (안전 루프 코어 0·SCHED_FIFO, 비전 코어 1~3, 클라우드·클립 nice)
+      ③ split + 자세 해석을 별도 프로세스로, 안전 루프는 입력이 오면 바로 깸 (기본)
+    SCHED_FIFO 는 권한이 필요하다 (e2e/README.md '스케줄링 권한'). 없으면 코어 고정·nice 만 적용된다.
+
 옵션
+    --arch A       split(기본) | mono | sched
     --tests        각 팀 단위 테스트(pytest)도 돌려 결과에 넣음
     --esp32 MODE   none | fake | sim | /dev/ttyUSB0  (기본: --hw 가 있으면 그 포트, 없으면 sim, g++ 가 없으면 fake)
     --no-noise     정상 영상에 빔 노이즈를 넣지 않음 (기본은 넣어서 오탐을 잼)
@@ -127,13 +136,33 @@ def main(argv=None) -> int:
     ap.add_argument("--no-noise", action="store_true", help="정상 영상에 빔 노이즈를 넣지 않음")
     ap.add_argument("--tests", action="store_true", help="단위 테스트도 실행")
     ap.add_argument("--skip-check", action="store_true", help="점검에서 빠진 것이 있어도 진행")
+    ap.add_argument("--arch", default="split", choices=("mono", "sched", "split"),
+                    help="태스크 구조·스케줄링 (기본 split, mono·sched 는 비교용)")
+    ap.add_argument("--compare-arch", action="store_true", help="mono·sched·split 을 차례로 돌려 비교 (COMPARE.md)")
+    # e2e/run_e2e.py 로 그대로 넘기는 옵션 (값이 있는 옵션은 여기 적어 둬야 값이 영상 경로로 잘못 잡히지 않는다)
+    passthru = {"--repeat": int, "--threads": int, "--target-floor": int, "--top-floor": int, "--fw-floors": int,
+                "--fake-floor-s": float, "--trip-s": float, "--loop-ms": float, "--limit": int, "--tail-s": float,
+                "--vision-cpus": str, "--beam-port": int, "--pose-fifo": int}
+    for opt, typ in passthru.items():
+        ap.add_argument(opt, type=typ, help="run_e2e.py 로 넘김")
+    ap.add_argument("--beam-invert", action="store_true", help="run_e2e.py 로 넘김")
     a, extra = ap.parse_known_args(argv)
+    for opt in passthru:
+        v = getattr(a, opt[2:].replace("-", "_"))
+        if v is not None:
+            extra += [opt, str(v)]
+    if a.beam_invert:
+        extra.append("--beam-invert")
+    bad = [v for v in a.videos if not glob.glob(v)]
+    if bad:
+        ap.error(f"영상·폴더가 아님: {bad} (모르는 옵션이면 --옵션=값 으로 주세요)")
 
     esp32 = a.esp32 or a.hw or ("sim" if shutil.which("g++") else "fake")
     cloud = a.cloud or ("aws" if a.hw and os.environ.get("AWS_IOT_ENDPOINT") else "dry")
     a.cloud = cloud
     mode = esp32 if esp32 in ("none", "fake", "sim") else "hw"
-    out_dir = os.path.join(ROOT, "out", "eval", time.strftime("%Y%m%d_%H%M%S") + f"_{mode}")
+    out_dir = os.path.join(ROOT, "out", "eval", time.strftime("%Y%m%d_%H%M%S") + f"_{mode}"
+                           + ("_compare" if a.compare_arch else (f"_{a.arch}" if a.arch != "split" else "")))
     os.makedirs(out_dir, exist_ok=True)
     print(f"전체 시스템 평가  esp32={esp32}  beam={a.beam}  cloud={cloud}  clip={a.clip}\n결과: "
           f"{os.path.relpath(out_dir, ROOT)}\n", flush=True)
@@ -169,7 +198,9 @@ def main(argv=None) -> int:
         args += ["--floor", str(a.floor)]
     if a.model:
         args += ["--model", a.model]
-    rc = run_e2e.main(args + extra)
+    if a.compare_arch:
+        return compare_arch(a, args, extra, out_dir, checks, tests, argv)
+    rc = run_e2e.main(args + extra + ["--arch", a.arch])
 
     # EVAL.md = 환경 + 점검 + 단위 테스트 + e2e 리포트
     rep = open(os.path.join(out_dir, "report.md"), encoding="utf-8").read() if os.path.exists(
@@ -190,6 +221,34 @@ def main(argv=None) -> int:
         f.write(text)
     print(f"\n평가 결과: {os.path.relpath(os.path.join(out_dir, 'EVAL.md'), ROOT)}")
     return rc
+
+
+def compare_arch(a, args, extra, out_dir, checks, tests, argv) -> int:
+    """같은 영상·조건으로 ① mono ② sched ③ split 을 차례로 돌리고 COMPARE.md 를 만든다."""
+    import run_e2e
+    from e2e_report import compare
+    if not any(x.startswith("--fake-floor-s") for x in extra) and "--esp32" in args and \
+            args[args.index("--esp32") + 1] in ("sim", "fake"):
+        extra = extra + ["--fake-floor-s", "3"]
+        print("※ 시뮬레이터 한 층 이동을 3 s 로 둠 (이동이 짧으면 DANGER 전에 도착해 위험 경로 시간을 못 잼)", flush=True)
+    dirs = {}
+    for arch in ("mono", "sched", "split"):
+        print(f"\n========== {arch} ==========", flush=True)
+        d = os.path.join(out_dir, arch)
+        argl = list(args)
+        argl[argl.index("--out") + 1] = d
+        run_e2e.main(argl + extra + ["--arch", arch])
+        dirs[arch] = [d]
+    text = compare(dirs)
+    head = [f"- 일시: {time.strftime('%Y-%m-%d %H:%M')} · 장비: {platform.node()} ({platform.machine()})",
+            f"- 실행: `python run_eval.py {' '.join(argv if argv is not None else sys.argv[1:])}`",
+            f"- git: {git_rev()}", ""]
+    text = text.replace("\n\n", "\n\n" + "\n".join(head) + "\n", 1)
+    with open(os.path.join(out_dir, "COMPARE.md"), "w", encoding="utf-8") as f:
+        f.write(text)
+    print("\n" + text)
+    print(f"비교 결과: {os.path.relpath(os.path.join(out_dir, 'COMPARE.md'), ROOT)}  (구조별 상세: {{mono,sched,split}}/report.md)")
+    return 0
 
 
 def git_rev() -> str:

@@ -41,7 +41,7 @@ python -m pytest -q e2e                                         # 도구 자체 
    ```
 
    - `--floor 1` : 시작할 때 `{"cmd":"set_floor","fl":1}` + `{"cmd":"reset"}` (부팅 직후 `position_unknown` 고장 해제)
-   - 영상마다 먼저 `● 지금 1층 → 목표 3층: select 버튼을 2번` 이 나온다. select 를 눌러 목표층을 맞추면(ESP32 의 `# target 3` 로 확인)
+   - 영상마다 먼저 `● 지금 1층 → 목표 3층: select 버튼을 2번` 이 나온다 (키트 꼭대기 층은 `--top-floor`, 기본 3). select 를 눌러 목표층을 맞추면(ESP32 의 `# target 3` 로 확인)
      영상이 시작되고, `▶ 출발(execute) 버튼 3… 2… 1… 지금!` 에 맞춰 출발 버튼만 누른다.
      (펌웨어는 목표층 == 현재층이면 출발 대신 문을 열고, 리셋 `{"cmd":"reset"}` 은 목표층을 현재층으로 되돌린다.)
      시각 차이는 `depart_offset_s` 로 기록되고, 시나리오 빔은 **실제 출발 시각 기준**으로 맞춰 들어간다.
@@ -65,7 +65,7 @@ python -m pytest -q e2e                                         # 도구 자체 
 
 `sim` 은 `Control/ElevatorCar/new_elev_refactored/original/new_elev__1.ino` 를 `fw_sim/build.sh` 로 빌드해
 (ArduinoJson 은 처음 한 번 GitHub 에서 받음) 가상 시리얼에 붙인다. 층 센서는 모터 PWM 으로 카 위치를 적분해 흉내 낸다
-(PWM 600 에서 한 층 `--fake-floor-s` 초, 기본 2 s). 버튼은 파이프로 누른다.
+(PWM 600 에서 한 층 `--fake-floor-s` 초, 기본 2 s. 실제 키트에서 재서 맞추면 좋다). 버튼은 파이프로 누른다.
 
 **출발 전 문 상태는 영상(시나리오) 기준이다.** 키트의 문은 영상 속 문과 따로 움직이므로, 출발 전에는 시나리오의 문 이벤트를,
 출발 뒤에는 ESP32 가 보고한 문·카를 해석에 넣는다 (문이 열려 있으면 자세 판정을 하지 않는 규칙이 영상과 맞게 동작하도록).
@@ -83,7 +83,7 @@ python -m pytest -q e2e                                         # 도구 자체 
   다시 0.3 s 뒤 빔이 한 번 끊긴다 (빔 노이즈·옷자락 스침). 그 뒤 카가 멈추거나 문이 열리는 장면에서 시험을 끝낸다.
   이 동안 비전이 경고를 내면 SLOW_OBSERVE → DANGER_MOVING 이 되어 **오탐(FP)** 이다. 닫힌 구간이 없는 영상은 평가에서 뺀다(NA).
 - 빔 노이즈 없이 돌린 정상 영상은 `vision_warn_s`(비전 단독 WARNING 시간, Pi 경보만)로 비전 오경보 정도를 본다.
-- `--esp32 none` 에서는 영상에 도착 장면이 없으면 출발 `--trip-s`(기본 8 s) 뒤 카가 선다고 본다 (가짜 ESP32 4개 층 × 2 s 와 같음).
+- `--esp32 none` 에서는 영상에 도착 장면이 없으면 출발 `--trip-s`(기본 1→3층 = 2개 층 × `--fake-floor-s` 2 s = 4 s) 뒤 카가 선다고 본다.
   SLOW_OBSERVE 는 카가 움직이는 동안 계속 관찰하므로, 이동 시간이 길수록 오탐 기회도 늘어난다.
 - **감지 시간**(`detect_delay_s`) = 빔 끊김 → DANGER 결정. 처리 지연이 아니라 영상 속 사람이 끌려가는 게 보이기까지를 포함한다.
   실제 키트에서는 이동이 이보다 먼저 끝나면(도착) danger 가 안 나서 FN 이 된다 (`note` 에 `arrived_at_…` 로 남음).
@@ -121,6 +121,37 @@ python -m pytest -q e2e                                         # 도구 자체 
 | `clip_ready_s` · `clip_encode_s` · `clip_upload_s` | danger → 클립 업로드 끝 (뒤 `post_s` 녹화 포함) · ffmpeg · S3 |
 
 모든 시각은 Pi 의 monotonic 시계다. ESP32 쪽 시각은 Pi 가 줄을 받은 순간이다.
+
+## 태스크 구조 (`--arch`, 기본 `split`)
+
+기본은 `split` + 비전 4코어(`--vision-cpus all`)다. `mono`·`sched` 는 예전 구조와 비교할 때만 쓴다.
+같은 영상을 세 가지 구조로 돌려 지연을 비교할 수 있다. `python run_eval.py --compare-arch --quick` 이면 셋을 차례로 돌려
+`out/eval/<시각>_compare/COMPARE.md` 한 장으로 낸다 (구조별 상세는 `mono/`, `sched/`, `split/` 의 report.md).
+
+| `--arch` | 태스크 구조 | 스케줄링 | 안전 루프가 깨는 방식 |
+|---|---|---|---|
+| `mono` (예전) | 비전 프로세스 + 안전 루프 하나 (자세 해석·상태 머신·ESP32·빔·클라우드 큐) | 없음 (onnxruntime 4스레드가 4코어 모두 사용) | 10 ms 폴링 |
+| `sched` | 같음 | 안전 루프·ESP32 수신·빔 센서 = 코어 0 + SCHED_FIFO 50/49/48, 비전 = 코어 1~3 (onnxruntime 3스레드), 클라우드·클립 = nice +10 | 10 ms 폴링 |
+| `split` (기본) | 자세 해석을 **별도 프로세스**(SCHED_FIFO 40, `--pose-fifo`)로 떼어 안전 루프는 상태 머신·입출력만 | `sched` 와 같음 | **입력이 오면 바로** (ESP32·빔·자세 결과가 깨움, 최대 10 ms) |
+
+비교 항목: 빔 끊김 → st 송신, 장치 입력 → 해석 반영, 안전 루프 점유(프레임 1개), 프레임 지연, 입력 → 정지 확인,
+실효 fps, 정확도. 모두 p50 / p95 / 최대.
+
+### 스케줄링 권한
+
+SCHED_FIFO 는 root 이거나 rtprio 한도가 있어야 한다. 없으면 코어 고정·nice 만 적용되고 `스케줄링:` 줄에
+`FIFO:Operation not permitted` 가 찍힌다 (결과는 그대로 나오지만 ② ③ 의 효과가 줄어든다).
+권한 없이 돌릴 때는 `--vision-cpus rest` 가 낫다 (비전이 안전 루프 코어를 같이 쓰지 않게). 한 번만 설정:
+
+```bash
+echo "$USER - rtprio 80" | sudo tee /etc/security/limits.d/90-rtprio.conf    # 다시 로그인한 뒤
+ulimit -r                                                                     # 80 이 나오면 됨
+```
+
+또는 `sudo -E .venv/bin/python run_eval.py --compare-arch ...` (AWS 인증서 경로 등 환경 변수가 그대로 넘어가는지 확인).
+
+- 시뮬레이터(`sim`)는 ESP32 흉내를 같은 Pi 에서 돌리므로 CPU 를 조금 나눠 쓴다. 최종 값은 실제 키트(`--hw`)로.
+- `--compare-arch` 를 sim·fake 로 돌리면 한 층 이동을 3 s 로 둔다 (이동이 짧으면 DANGER 전에 도착해 위험 경로를 못 잼).
 
 ## 주의
 
