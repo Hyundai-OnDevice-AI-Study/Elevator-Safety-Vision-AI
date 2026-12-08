@@ -118,3 +118,15 @@ def test_compare_table(tmp_path):
         dirs[arch] = [str(d)]
     text = compare(dirs)
     assert "| 빔 끊김 → st=warning 송신 | 7.50 / 7.50 / 7.50 | 0.20 / 0.20 / 0.20 |" in text
+
+
+def test_show_subtitles_merge_and_reset():
+    import e2e_show as S
+    evs = [(4.05, "departed", "x"), (4.5, "state", "MONITORING->SLOW_OBSERVE|beam"),
+           (5.0, "state", "SLOW_OBSERVE->DANGER_MOVING|beam,vision"), (5.01, "esp32_rx", "car=stopped"),
+           (7.0, "esp32_rx", "door=open"), (9.0, "state", "DANGER_MOVING->DOOR_OPEN|operator_reset")]
+    srt = S.srt_lines(evs, 4.0, 10.0)
+    assert "빔 끊김 → 감속 (빔)" in srt
+    assert "끼임 확인 → 긴급 정지 (빔, 비전 확인) · 카 정지" in srt
+    assert "관리자 리셋" in srt and srt.count("문 열림") == 1
+    assert srt.startswith("1\n00:00:00,050 --> ")
