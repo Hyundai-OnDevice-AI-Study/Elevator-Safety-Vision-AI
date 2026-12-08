@@ -87,6 +87,7 @@ def run_vision(cfg: dict, publisher, source: Optional[str] = None, sim: Optional
 
     from .pet_detector import PetDetector
     from .pose_estimator import PoseEstimator
+    from .kpt_filter import KeypointFilter
     from .tracker import IouTracker
     from .video_source import VideoFileSource
 
@@ -99,6 +100,7 @@ def run_vision(cfg: dict, publisher, source: Optional[str] = None, sim: Optional
         pets = PetDetector(pet_cfg["model"], pet_cfg.get("input_size"), pet_cfg.get("conf_thr", 0.35),
                            vc.get("threads", 4))
     tracker = IouTracker()
+    kfilter = KeypointFilter(vc.get("kpt_filter"))           # 튀는 관절 거르기
     src = VideoFileSource(source or vc["video"], realtime=vc.get("realtime", True),
                           loop=vc.get("loop", False), resize_width=vc.get("resize_width"))
     meter = FpsMeter()
@@ -113,8 +115,10 @@ def run_vision(cfg: dict, publisher, source: Optional[str] = None, sim: Optional
             try:
                 raw = pose(frame)
                 ids = tracker.update([r.bbox for r in raw])
+                kps = kfilter(ids, [r.bbox for r in raw], [r.kpts for r in raw], idx,
+                              int(frame.shape[1]), int(frame.shape[0]))
                 persons = [Person(int(t), round(r.score, 3), [round(float(v), 4) for v in r.bbox],
-                                  round_kpts(r.kpts.tolist())) for t, r in zip(ids, raw)]
+                                  round_kpts(k.tolist())) for t, r, k in zip(ids, raw, kps)]
                 if pets and idx % pet_cfg.get("every_n", 3) == 0:
                     last_pets = pets(frame, door)
                 pf = PoseFrame(ts=now(), frame_id=idx, persons=persons, pets=last_pets,

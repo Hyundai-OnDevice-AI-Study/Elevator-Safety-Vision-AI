@@ -52,6 +52,7 @@ from door_common.messages import ActionCommand, DeviceEvent, Person, PoseFrame, 
 from door_vision.draw import draw_overlay  # noqa: E402
 from door_vision.pose_estimator import PoseEstimator  # noqa: E402
 from door_vision.tracker import IouTracker  # noqa: E402
+from door_vision.kpt_filter import KeypointFilter  # noqa: E402
 
 STATE_COLORS = {"DOOR_OPEN": (170, 170, 170), "MONITORING": (80, 200, 80), "WARNING": (0, 200, 255),
                 "SLOW_OBSERVE": (0, 80, 255), "DANGER_MOVING": (0, 0, 255),
@@ -134,6 +135,7 @@ def main():
     ap.add_argument("--width", type=int, default=1280, help="화면 폭")
     ap.add_argument("--save", help="화면 대신 결과 영상(mp4) 저장")
     ap.add_argument("--smoothed", action="store_true", help="판정에 쓴 스무딩 키포인트로 뼈대 그리기 (원래 값은 얇은 회색)")
+    ap.add_argument("--no-kpt-filter", action="store_true", help="튀는 관절 거르기 끄기 (비교용)")
     a = ap.parse_args()
     a.config = a.config or auto_config(a.video)
 
@@ -144,6 +146,7 @@ def main():
     pose = PoseEstimator(vision_path(vc["pose_model"]), vc.get("input_size"), vc.get("conf_thr", 0.4),
                          vc.get("iou_thr", 0.5), vc.get("max_persons", 5), vc.get("threads", 4))
     tracker = IouTracker()
+    kfilter = KeypointFilter({**(vc.get("kpt_filter") or {}), **({"enabled": False} if a.no_kpt_filter else {})})
     cap = cv2.VideoCapture(a.video)
     if not cap.isOpened():
         raise SystemExit(f"영상을 열 수 없습니다: {a.video}")
@@ -229,8 +232,9 @@ def main():
             t_inf = time.perf_counter()
             raw = pose(frame)
             ids = tracker.update([r.bbox for r in raw])
+            kps = kfilter(ids, [r.bbox for r in raw], [r.kpts for r in raw], idx, int(frame.shape[1]), int(frame.shape[0]))
             persons = [Person(int(i), round(r.score, 3), [round(float(v), 4) for v in r.bbox],
-                              round_kpts(r.kpts.tolist())) for i, r in zip(ids, raw)]
+                              round_kpts(k.tolist())) for i, r, k in zip(ids, raw, kps)]
             pf = PoseFrame(ts=t, frame_id=idx, persons=persons, infer_ms=(time.perf_counter() - t_inf) * 1000,
                            source=a.video, img_w=int(frame.shape[1]), img_h=int(frame.shape[0]))
             feed(pl.handle(pf), t)

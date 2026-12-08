@@ -2,8 +2,8 @@
   "_comment": "cam03_leash_drag.mp4 전용 설정. CAM_03 구도. 문틈은 여러 프레임 중간값 화면에서 어두운 틈의 가운데를 직선으로 맞춘 값.",
   "vision": {
     "video": "videos/leash/cam03_leash_drag.mp4",
-    "pose_model": "models/yolo11n-pose-ft_320_int8_static.onnx",
-    "input_size": 320,
+    "pose_model": "models/yolo11n-pose-ft256real_int8_static.onnx",
+    "input_size": 256,
     "conf_thr": 0.4,
     "iou_thr": 0.5,
     "max_persons": 5,

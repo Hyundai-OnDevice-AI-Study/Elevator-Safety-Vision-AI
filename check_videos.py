@@ -4,6 +4,7 @@
   python check_videos.py Vision/videos/leash Vision/videos/scarf
   python check_videos.py Vision/videos/normal --save out/check     # 결과 영상(mp4)도 저장
   python check_videos.py --model Vision/models/yolo11n-pose_320_int8_static.onnx   # 모델만 바꿔 비교
+  python check_videos.py --no-kpt-filter                    # 튀는 관절 거르기 끄고 비교
 
 영상마다 설정 파일을 자동으로 고른다 (choose_config). 모든 프레임을 처리하고(실시간 건너뛰기 없음),
 시간은 영상 시간(프레임 번호 / fps)을 쓴다.
@@ -45,6 +46,7 @@ from door_common.door_geometry import DoorGeometry  # noqa: E402
 from door_common.messages import Person, PoseFrame, round_kpts  # noqa: E402
 from door_vision.pose_estimator import PoseEstimator  # noqa: E402
 from door_vision.tracker import IouTracker  # noqa: E402
+from door_vision.kpt_filter import KeypointFilter  # noqa: E402
 
 CFG = os.path.join(ROOT, "Vision", "config")
 EVENTS = os.path.join(ROOT, "Analysis", "config", "scenarios", "video_events.json")
@@ -90,7 +92,7 @@ def door_at(evs, t, start="closed"):
     return state
 
 
-def run_one(video, cfg_path, rules, model_override, save_dir, quiet, evs=None):
+def run_one(video, cfg_path, rules, model_override, save_dir, quiet, evs=None, kpt_filter=True):
     from door_vision.draw import draw_overlay
     cfg = json.load(open(cfg_path, encoding="utf-8"))
     vc = cfg["vision"]
@@ -99,6 +101,7 @@ def run_one(video, cfg_path, rules, model_override, save_dir, quiet, evs=None):
     pose = PoseEstimator(model, None, vc.get("conf_thr", 0.4), vc.get("iou_thr", 0.5),
                          vc.get("max_persons", 5), vc.get("threads", 4))
     tracker = IouTracker()
+    kfilter = KeypointFilter({**(vc.get("kpt_filter") or {}), **({} if kpt_filter else {"enabled": False})})
     analyzer = PoseAnalyzer(door, rules.get("pose"))        # 문이 열린 동안은 쉬는 분석기 (실제 시스템과 같음)
     an_all = PoseAnalyzer(door, rules.get("pose"))          # 문 상태 무시하고 모든 프레임 판정 (비교용)
     cap = cv2.VideoCapture(video)
@@ -120,8 +123,9 @@ def run_one(video, cfg_path, rules, model_override, save_dir, quiet, evs=None):
         raw = pose(frame)
         infer.append(pose.last_timing["infer_ms"])
         ids = tracker.update([r.bbox for r in raw])
+        kps = kfilter(ids, [r.bbox for r in raw], [r.kpts for r in raw], idx, int(frame.shape[1]), int(frame.shape[0]))
         persons = [Person(int(i), round(r.score, 3), [round(float(v), 4) for v in r.bbox],
-                          round_kpts(r.kpts.tolist())) for i, r in zip(ids, raw)]
+                          round_kpts(k.tolist())) for i, r, k in zip(ids, raw, kps)]
         pf = PoseFrame(ts=t, frame_id=idx, persons=persons, infer_ms=infer[-1], source=video,
                        img_w=int(frame.shape[1]), img_h=int(frame.shape[0]))
         dstate = door_at(evs, t) if evs is not None else "closed"
@@ -180,6 +184,7 @@ def main():
     ap.add_argument("--csv", default=os.path.join(ROOT, "out", "check_videos.csv"))
     ap.add_argument("--events", help="문 이벤트 파일 (기본: video_events.json). none 이면 문 무시, 모든 프레임 판정")
     ap.add_argument("--verbose", action="store_true", help="해석 코드의 디버그 출력([glitch] 등)도 보기")
+    ap.add_argument("--no-kpt-filter", action="store_true", help="튀는 관절 거르기 끄기 (비교용)")
     a = ap.parse_args()
 
     videos = []
@@ -207,7 +212,8 @@ def main():
             print(f"{stem:24s} 설정 파일 없음: {os.path.relpath(choose_config(stem), ROOT)} (건너뜀)")
             continue
         de = door_events(a.events, stem)
-        r = run_one(v, choose_config(stem), rules, a.model, a.save, not a.verbose, de[0] if de else None)
+        r = run_one(v, choose_config(stem), rules, a.model, a.save, not a.verbose, de[0] if de else None,
+                    kpt_filter=not a.no_kpt_filter)
         r = {**r, "events": de[1] if de else "none"}
         rows.append(r)
         fd = "-" if r["first_danger_s"] is None else f"{r['first_danger_s']:.2f}s"
