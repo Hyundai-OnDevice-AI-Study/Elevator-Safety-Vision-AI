@@ -133,6 +133,7 @@ def main():
     ap.add_argument("--realtime", action="store_true", help="처리가 느리면 프레임을 버림 (Pi 재현). 기본은 모든 프레임 처리")
     ap.add_argument("--width", type=int, default=1280, help="화면 폭")
     ap.add_argument("--save", help="화면 대신 결과 영상(mp4) 저장")
+    ap.add_argument("--smoothed", action="store_true", help="판정에 쓴 스무딩 키포인트로 뼈대 그리기 (원래 값은 얇은 회색)")
     a = ap.parse_args()
     a.config = a.config or auto_config(a.video)
 
@@ -235,7 +236,7 @@ def main():
             feed(pl.handle(pf), t)
 
             # ---- 그리기
-            vis = draw_overlay(frame, pf, door, assessment=pl.last)
+            vis = draw_overlay(frame, pf, door, assessment=pl.last, smoothed=a.smoothed)
             h, w = vis.shape[:2]
             for p in pf.persons:
                 for name, i in (("L", K.L_WRIST), ("R", K.R_WRIST)):
