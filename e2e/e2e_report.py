@@ -76,6 +76,11 @@ def report(dirs: List[str]) -> str:
                    f"({r0.get('machine')})")
         out.append(f"- 설정: esp32={r0.get('esp32')} · beam={r0.get('beam')} · beam_noise={r0.get('beam_noise')} · "
                    f"cloud={r0.get('cloud')} · clip={r0.get('clip')} · loop={r0.get('loop_ms')} ms")
+        if r0.get("arch"):
+            sch = r0.get("sched") or {}
+            out.append(f"- 구조: {r0.get('arch')} · 비전 코어 {r0.get('vision_cpus')} · "
+                       + " · ".join(f"{k} {v}" for k, v in sch.items())
+                       + (f" · 자세 해석 {results[0].get('sched_pose')}" if results and results[0].get("sched_pose") else ""))
     if results:
         models = sorted({r.get("model", "") for r in results})
         out.append(f"- 모델: {', '.join(models)} · 스레드 {results[0].get('threads')} · 시험 {len(results)}회")
@@ -200,6 +205,85 @@ def report(dirs: List[str]) -> str:
             "- 감지 시간은 처리 지연이 아니라 '빔이 끊긴 뒤 영상 속 사람이 끌려가는 게 보이기까지' 를 포함한다.",
             "- 프레임이 버려지면(처리 fps < 영상 fps) 비전이 드문드문 보게 되어 정확도·감지 시간이 PC 결과와 달라질 수 있다."]
     return "\n".join(x for x in out if x is not None) + "\n"
+
+
+ARCH_NAME = {"mono": "① 예전 구조", "sched": "② + OS 스케줄링", "split": "③ + 태스크 분리"}
+
+
+def compare(arch_dirs: Dict[str, List[str]]) -> str:
+    """같은 영상을 --arch 별로 돌린 결과를 한 표로. arch_dirs = {"mono": [폴더...], "sched": [...], ...}"""
+    data = {}
+    for arch, dirs in arch_dirs.items():
+        res, fr, inp, run = [], [], [], {}
+        for d in dirs:
+            res += [r for r in read_csv(os.path.join(d, "results.csv")) if not r.get("error")]
+            fr += read_csv(os.path.join(d, "frames.csv"))
+            inp += read_csv(os.path.join(d, "inputs.csv"))
+            p = os.path.join(d, "run.json")
+            if os.path.exists(p):
+                run = json.load(open(p, encoding="utf-8"))
+        data[arch] = (res, fr, inp, run)
+    archs = list(arch_dirs)
+
+    def cell(xs, d=1):
+        s = stats([x for x in xs if x is not None])
+        return "-" if not s else f"{fmt(s['p50'], d)} / {fmt(s['p95'], d)} / {fmt(s['max'], d)}"
+
+    def row(label, get, d=1, note=""):
+        return f"| {label} | " + " | ".join(cell(get(*data[a]), d) for a in archs) + f" | {note} |"
+
+    head = "| 항목 (ms, p50 / p95 / 최대) | " + " | ".join(ARCH_NAME.get(a, a) for a in archs) + " | 설명 |"
+    sep = "|---|" + "---:|" * len(archs) + "---|"
+    out = ["# 태스크 분리·스케줄링 비교", ""]
+    for a in archs:
+        run = data[a][3]
+        sch = run.get("sched", {})
+        out.append(f"- **{ARCH_NAME.get(a, a)}** (`--arch {a}`): " + (", ".join(f"{k} {v}" for k, v in sch.items())
+                                                                    if sch else "-"))
+    r0 = next((data[a][3] for a in archs if data[a][3]), {})
+    out += [f"- 장비 {r0.get('host')} ({r0.get('machine')}) · esp32={r0.get('esp32')} · beam={r0.get('beam')} · "
+            f"영상 {len(r0.get('videos', []))}편 × {r0.get('repeat', 1)}회", ""]
+
+    out += ["## 안전 경로 (빔·ESP32 → 결정 → 송신)", "", head, sep,
+            row("빔 끊김 → st=warning 송신", lambda r, f, i, m: [num(x.get("beam_to_st_ms")) for x in r], 2,
+                "빔 입력 → 감속 결정 → 시리얼 쓰기"),
+            row("장치 입력 → 해석 반영", lambda r, f, i, m: [num(x.get("poll_ms")) for x in i], 2,
+                "빔·문·카 입력 시각 → 상태 머신에 들어간 시각 (루프가 깨는 데 걸린 시간)"),
+            row("ESP32 입력 → 해석 반영", lambda r, f, i, m: [num(x.get("poll_ms")) for x in i if x.get("src") == "esp32"],
+                2, "시리얼 줄 수신 → 상태 머신"),
+            row("② 결정 → st 송신", lambda r, f, i, m: [num(x.get("st_tx_ms")) for x in r], 2, "DANGER 결정 → 시리얼 쓰기"),
+            row("③ st 송신 → 정지 보고", lambda r, f, i, m: [num(x.get("esp_stop_rtt_ms")) for x in r], 1, "ESP32 왕복"),
+            "", "## 비전 경로 (프레임 → 결정)", "", head, sep,
+            row("추론", lambda r, f, i, m: [num(x.get("infer_ms")) for x in f], 1, "onnxruntime"),
+            row("비전 합계", lambda r, f, i, m: [num(x.get("vision_ms")) for x in f], 1, "디코딩~메시지"),
+            row("비전 → 자세 프로세스", lambda r, f, i, m: [num(x.get("hop_ms")) for x in f], 2, "③ 만"),
+            row("자세 해석", lambda r, f, i, m: [num(x.get("pose_ms")) if x.get("pose_ms") else
+                                               num(x.get("analysis_ms")) for x in f], 2,
+                "①② 는 안전 루프 안, ③ 은 별도 프로세스"),
+            row("안전 루프 점유 (프레임 1개)", lambda r, f, i, m: [num(x.get("analysis_ms")) for x in f], 2,
+                "프레임 하나 처리하느라 안전 루프가 막힌 시간"),
+            row("전달 + 대기", lambda r, f, i, m: [num(x.get("ipc_ms")) for x in f], 2, "→ 안전 루프가 꺼낼 때까지"),
+            row("프레임 지연 (찍힘 → 결정)", lambda r, f, i, m: [num(x.get("cap_to_decision_ms")) for x in f], 1, ""),
+            row("① 입력 → DANGER 결정", lambda r, f, i, m: [num(x.get("danger_decision_ms")) for x in r], 1, ""),
+            row("①+②+③ 입력 → 정지 확인", lambda r, f, i, m: [num(x.get("e2e_stop_ms")) for x in r], 1, "end-to-end"),
+            "", "## 처리량·정확도", "",
+            "| 항목 | " + " | ".join(ARCH_NAME.get(a, a) for a in archs) + " |", "|---|" + "---:|" * len(archs)]
+
+    def thr(res):
+        proc = sum(num(r.get("frames_processed")) or 0 for r in res)
+        drop = sum(num(r.get("frames_dropped")) or 0 for r in res)
+        v = stats([num(r.get("video_fps")) for r in res])
+        return f"{v['mean'] * proc / (proc + drop):.1f} fps ({drop:.0f} 버림)" if proc and v else "-"
+
+    def acc(res):
+        c = {k: sum(1 for r in res if r.get("outcome") == k) for k in ("TP", "FN", "FP", "TN")}
+        return f"TP {c['TP']} · FN {c['FN']} · FP {c['FP']} · TN {c['TN']}"
+    out.append("| 실효 처리 fps | " + " | ".join(thr(data[a][0]) for a in archs) + " |")
+    out.append("| 정확도 | " + " | ".join(acc(data[a][0]) for a in archs) + " |")
+    out += ["", "- ①·② 는 안전 루프가 --loop-ms(10 ms) 주기로 폴링하고, ③ 은 입력이 오면 바로 깬다.",
+            "- SCHED_FIFO 가 'FIFO:Operation not permitted' 이면 코어 고정·nice 만 적용된 결과다 (e2e/README.md '스케줄링 권한').",
+            "- 정확도가 달라지면 처리 fps(버린 프레임) 차이 때문인지 먼저 본다."]
+    return "\n".join(out) + "\n"
 
 
 def main(argv=None) -> int:

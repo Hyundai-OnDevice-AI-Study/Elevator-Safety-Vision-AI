@@ -89,3 +89,32 @@ def test_report_counts(tmp_path):
 
 def test_far_floor_on_3_floor_kit():
     assert [r.far_floor(c, 3) for c in (1, 2, 3)] == [3, 3, 1]
+
+
+def test_sched_apply_affinity_and_nice_in_thread():
+    import threading
+    import e2e_sched
+    out = {}
+
+    def run():
+        out["s"] = e2e_sched.apply(0, cpus=[0], nice=5)
+        out["d"] = e2e_sched.describe(0)
+    t = threading.Thread(target=run)
+    t.start()
+    t.join()
+    assert "cpu0" in out["s"] and "nice+5" in out["s"] and "cpu0" in out["d"]
+
+
+def test_compare_table(tmp_path):
+    from e2e_report import compare
+    dirs = {}
+    for arch, ms in (("mono", "7.5"), ("split", "0.2")):
+        d = tmp_path / arch
+        d.mkdir()
+        with open(d / "results.csv", "w", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, fieldnames=["video", "outcome", "beam_to_st_ms"])
+            w.writeheader()
+            w.writerow({"video": "x", "outcome": "TP", "beam_to_st_ms": ms})
+        dirs[arch] = [str(d)]
+    text = compare(dirs)
+    assert "| 빔 끊김 → st=warning 송신 | 7.50 / 7.50 / 7.50 | 0.20 / 0.20 / 0.20 |" in text

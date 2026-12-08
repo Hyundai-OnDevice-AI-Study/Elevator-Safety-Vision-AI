@@ -56,7 +56,10 @@ from door_analysis.state import DANGER_MOVING, SLOW_OBSERVE  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from e2e_vision import vision_worker  # noqa: E402
+from e2e_vision import pose_worker, vision_worker  # noqa: E402
+import e2e_sched  # noqa: E402
+
+WAKE = threading.Event()        # --arch split: 입력이 들어오면 안전 루프를 바로 깨운다 (주기 폴링 대신)
 
 EVENTS_JSON = os.path.join(ROOT, "Analysis", "config", "scenarios", "video_events.json")
 RULES_JSON = os.path.join(ROOT, "Analysis", "config", "rules.json")
@@ -119,7 +122,7 @@ def build_scenario(name: str, table: dict, beam_noise: bool, trip_s: Optional[fl
         if t_move is not None:
             beams.append((t_move + 0.3, "beam", 0.1))
             noise = True
-    # ESP32 없이(none) 돌릴 때: 카는 출발 trip_s 초 뒤 도착한다고 본다 (기본 8 s)
+    # ESP32 없이(none) 돌릴 때: 카는 출발 trip_s 초 뒤 도착한다고 본다 (기본 1→3층 = 2개 층 × 2 s)
     if trip_s and t_move is not None and not any(k == "car" and v == "stopped" and t > t_move
                                                  for t, k, v in events):
         events = sorted(events + [[round(t_move + trip_s, 2), "car", "stopped"]], key=lambda e: e[0])
@@ -195,8 +198,28 @@ class BeamUdp:
         else:
             log(f"빔 센서: UDP {port} 수신 (beam_sensor.py 를 따로 실행)")
 
+    def start_wakeup(self) -> None:
+        """[--arch split] 받는 스레드를 따로 두고, 빔 값이 오면 안전 루프를 바로 깨운다."""
+        self._q: "queue.Queue[tuple]" = queue.Queue()
+
+        def run():
+            while True:
+                for m in self.sub.poll(timeout=0.5):
+                    if isinstance(m, DeviceEvent) and m.kind == "beam":
+                        self._q.put((m.ts, now(), m.value))
+                        WAKE.set()
+        self._thread = threading.Thread(target=run, daemon=True)
+        self._thread.start()
+
     def poll(self) -> List[tuple]:
         """[(센서 시각, 받은 시각, 'broken'|'unbroken')]. 센서는 0.5 s 마다 지금 값을 다시 보낸다."""
+        if hasattr(self, "_q"):
+            out = []
+            while True:
+                try:
+                    out.append(self._q.get_nowait())
+                except queue.Empty:
+                    return out
         t = now()
         return [(m.ts, t, m.value) for m in self.sub.poll()
                 if isinstance(m, DeviceEvent) and m.kind == "beam"]
@@ -333,6 +356,7 @@ class Trial:
                  cloud: Cloud, rec: Recorder, run_dir: str):
         self.a, self.video, self.name = a, video, stem(video)
         self.cfg, self.rules, self.sc = cfg, rules, sc
+        self.pose_q = self.door_q = self.inq = None
         self.bridge, self.beams_gpio, self.presser = bridge, beams_gpio, presser
         self.cloud, self.rec, self.run_dir = cloud, rec, run_dir
         self.label = label_of(self.name)
@@ -380,19 +404,54 @@ class Trial:
             clip = {"mode": a.clip, "out_dir": os.path.join(self.run_dir, "clips"), "bucket": a.clip_bucket,
                     "cred_endpoint": a.clip_cred_endpoint, "thing": a.thing, "cert_dir": a.cert_dir}
             os.makedirs(clip["out_dir"], exist_ok=True)
-        proc = ctx.Process(target=vision_worker, args=(self.video, self.cfg, out_q, ctrl_q, a.threads, 5, clip),
-                           daemon=True)
+        split = a.arch == "split"
+        vcpus = sorted(range(e2e_sched.N_CPU)) if a.vision_cpus == "all" else sorted(e2e_sched.cpus_vision())
+        vis_sched = {"cpus": vcpus, "other": True} if a.arch != "mono" else None
+        threads = a.threads or (len(vcpus) if a.arch != "mono" else 0)
+        self.pose_q = ctx.Queue() if split else None
+        self.door_q = ctx.Queue() if split else None
+        proc = ctx.Process(target=vision_worker, args=(self.video, self.cfg, out_q, ctrl_q, threads, 5, clip,
+                                                       vis_sched, self.pose_q), daemon=True)
         proc.start()
+        pproc = None
+        # 자세 해석 프로세스: 비전이 1~3 이면 코어 0 을 쓰고, 비전이 전부(--vision-cpus all)면 전부를 쓴다.
+        # 우선순위는 --pose-fifo (기본 40: 안전 루프 50·ESP32 49·빔 48 보다 낮고 비전보다 높음).
+        # 보통 우선순위로 두면 onnxruntime 스레드 4개와 CPU 를 나눠 써서 자세 해석이 수십 ms 밀린다 (Pi 실측 최대 79 ms).
+        pose_cpus = sorted(e2e_sched.cpus_safety()) if a.vision_cpus != "all" else vcpus
+        pose_sched = {"cpus": pose_cpus, "fifo": a.pose_fifo} if a.pose_fifo > 0 else {"cpus": pose_cpus, "other": True}
+        if split:
+            pproc = ctx.Process(target=pose_worker, args=(self.cfg, self.rules, self.pose_q, self.door_q, out_q,
+                                                          self.sc["door0"],
+                                                          pose_sched),
+                                daemon=True)
+            pproc.start()
         self._clip_q = ctrl_q
-        info = self._wait_ready(out_q, proc)
+        info = self._wait_ready(out_q, proc, need={"ready", "pose_ready"} if split else {"ready"})
         if info is None:
             return self.res
         self.res.update({"model": info["model"], "threads": info["threads"], "video_fps": round(info["fps"], 1),
-                         "duration_s": round(info["duration"], 2)})
+                         "duration_s": round(info["duration"], 2), "arch": a.arch,
+                         "sched_vision": info.get("sched", "-"), "sched_pose": info.get("pose_sched", "")})
+        # 입력 큐: split 이면 별도 스레드가 받아서 바로 안전 루프를 깨운다
+        self.inq = out_q
+        self._fwd_stop = False
+        if split:
+            self.inq = queue.Queue()
+
+            def forward():
+                while not self._fwd_stop:
+                    try:
+                        m = out_q.get(timeout=0.05)
+                    except queue.Empty:
+                        continue
+                    self.inq.put(m)
+                    WAKE.set()
+            threading.Thread(target=forward, daemon=True).start()
 
         # 시작 상태. 문은 출발 전까지 영상(시나리오) 기준: 키트의 문은 영상 속 문과 따로 움직이므로,
         # 출발 전에는 시나리오의 문 이벤트를, 출발 뒤에는 ESP32 의 문 이벤트를 해석에 넣는다.
         door0 = sc["door0"]
+        self._door_sent = door0
         car0 = (self.bridge.link.car or "stopped") if self.bridge else sc["car0"]
         self.t0 = now() + (2.0 if self.presser else 0.5)      # 버튼으로 출발하면 목표층 고르는 시간만큼 앞당겨 둠
         self.pl = AnalysisPipeline(self.door, self.rules, door_state=door0, car_state=car0, start_ts=self.t0)
@@ -422,7 +481,7 @@ class Trial:
         try:
             while True:
                 t = now()
-                self._step(out_q, ctrl_q)
+                self._step(self.inq, ctrl_q)
                 if self.vision_end is not None and tail_end is None:
                     tail_end = self.vision_end + self._tail()
                 if tail_end is not None and t >= tail_end and not self._busy():
@@ -430,22 +489,33 @@ class Trial:
                 if tail_end is not None and t >= tail_end + a.max_tail:
                     self.event(t, "note", "tail_timeout")
                     break
-                time.sleep(a.loop_ms / 1000.0)
+                self._sleep()
         finally:
+            # 관리자 리셋을 상태 머신에도 넣는다: DANGER_MOVING 해제가 클라우드에 danger → normal (emergency_reset) 로 나간다
+            t_r = now()
+            self._outputs(self.pl.handle(DeviceEvent(t_r, "operator", "reset")), t_r, "device",
+                          DeviceEvent(t_r, "operator", "reset"), now())
             ctrl_q.put(("stop",))
             end = now() + (90 if a.clip != "none" else 5)
             while proc.is_alive() and now() < end:        # 클립 마무리 (인코딩·업로드) 기다림
-                self._drain(out_q, ctrl_q, handle=False)
-                time.sleep(0.05)
-            self._drain(out_q, ctrl_q, handle=False)
+                self._drain(self.inq, ctrl_q, handle=False)
+                keepalive(self.bridge, 0.05)                # 기다리는 동안에도 하트비트 (끊기면 ESP32 가 출발을 막음)
+            self._drain(self.inq, ctrl_q, handle=False)
             proc.join(1)
             if proc.is_alive():
                 proc.terminate()
+            if pproc:
+                self.pose_q.put(None)
+                pproc.join(2)
+                if pproc.is_alive():
+                    pproc.terminate()
+            self._fwd_stop = True
         self._finish()
         return self.res
 
-    def _wait_ready(self, out_q, proc):
+    def _wait_ready(self, out_q, proc, need=frozenset({"ready"})):
         end = now() + 120
+        need, info = set(need), None
         while True:
             try:
                 msg = out_q.get(timeout=0.05)
@@ -459,11 +529,28 @@ class Trial:
                 continue
             if msg[0] == "ready":
                 self.door = DoorGeometry.from_config(self.cfg)
-                return msg[1]
+                info = {**(info or {}), **msg[1]}
+            elif msg[0] == "pose_ready":
+                info = {**(info or {}), "pose_sched": msg[1]}
+            if msg[0] in need:
+                need.discard(msg[0])
+                if not need:
+                    return info
             if msg[0] == "error":
                 log(msg[1])
                 self.res["error"] = "vision_error"
                 return None
+
+    def _sleep(self) -> None:
+        """mono·sched: 정해진 주기(--loop-ms)로 폴링. split: 입력이 오면 바로 깨고, 아니면 다음 예정 시각·최대 10 ms 까지."""
+        if self.a.arch != "split":
+            time.sleep(self.a.loop_ms / 1000.0)
+            return
+        wait = self.a.loop_ms / 1000.0
+        if self.pending:
+            wait = min(wait, max(0.0, self.pending[0][0] - now()))
+        WAKE.wait(timeout=wait)
+        WAKE.clear()
 
     def _tail(self) -> float:
         if self.max_state == DANGER_MOVING and self.bridge:
@@ -544,13 +631,19 @@ class Trial:
             if typ == "device" and msg.kind == "beam":
                 self._beam_last = "broken" if msg.value in ("broken", "blocked") else "unbroken"
             t_h0 = now()
-            outs = self.pl.handle(msg)
+            if typ == "frame" and "pose_res" in extra:          # split: 자세 해석은 이미 끝남 → 상태 머신만
+                outs = self.pl.sm.on_pose(msg.ts, *extra["pose_res"], msg.status)
+            else:
+                outs = self.pl.handle(msg)
             t_h1 = now()
+            if self.door_q is not None and self.pl.sm.inp.door != self._door_sent:   # split: 문 상태를 자세 해석에 알림
+                self._door_sent = self.pl.sm.inp.door
+                self.door_q.put(self._door_sent)
             if typ == "idle":
                 pass
             elif typ == "frame":
                 tm = extra
-                lvl = self.pl.last.level if self.pl.last else 0
+                lvl = tm["pose_res"][0] if "pose_res" in tm else (self.pl.last.level if self.pl.last else 0)
                 self.frames += 1
                 self.rec.row("frames", {
                     "video": self.name, "frame": msg.frame_id, "t_cap": self.rel(tm["t_cap"]),
@@ -560,6 +653,7 @@ class Trial:
                     "track_ms": tm["track_ms"], "pet_ms": tm["pet_ms"], "msg_ms": tm["msg_ms"],
                     "vision_ms": tm["vision_ms"], "ipc_ms": (tm["t_deq"] - tm["t_sent"]) * 1e3,
                     "queue_ms": (t_h0 - tm["t_deq"]) * 1e3, "analysis_ms": (t_h1 - t_h0) * 1e3,
+                    "hop_ms": tm.get("hop_ms", ""), "pose_ms": tm.get("pose_ms", ""),
                     "cap_to_decision_ms": (t_h1 - tm["t_cap"]) * 1e3})
             elif phys < self.t0:
                 pass                                             # 시험 시작 전에 쌓여 있던 센서 값 (지연 통계에서 뺌)
@@ -687,6 +781,9 @@ class Trial:
         if slow:
             r["t_slow"] = self.rel(slow["t"])
             r["slow_decision_ms"] = round(slow["decision_ms"], 1)
+            tx = next((t for t, st in self.st_tx if st == "warning" and t >= slow["t"]), None)
+            if tx is not None and slow["cause"].startswith("beam"):
+                r["beam_to_st_ms"] = round((tx - slow["cause_t"]) * 1e3, 2)     # 빔 끊김 → st=warning 시리얼 쓰기
         if dang:
             r["t_danger"] = self.rel(dang["t"])
             r["danger_cause"] = "beam" if dang["cause"].startswith("beam") else dang["cause"]
@@ -790,6 +887,11 @@ def operator_reset(bridge, a) -> None:
     """관리자 리셋: st=normal (펌웨어는 복귀가 끝나면 es 해제) + 고장이면 {"cmd":"reset"}."""
     bridge.set_state("normal")
     if a.esp32 not in ("none", "fake"):
+        # 펌웨어는 이동·복귀 중에는 reset 을 거절한다 (reset rejected: moving) → 카가 선 뒤에 보낸다
+        end = now() + 20
+        while now() < end and bridge.link.car != "stopped":
+            keepalive(bridge, 0.05)
+        keepalive(bridge, 0.2)
         bridge._write(json.dumps({"cmd": "reset"}, separators=(",", ":")) + "\n")
 
 
@@ -837,7 +939,10 @@ def start_fw_sim(a) -> str:
     sim_dir = os.path.join(HERE, "fw_sim")
     exe = os.path.join(sim_dir, "fw_sim")
     _, _, ino = a.esp32.partition(":")
-    if ino or not os.path.exists(exe):
+    src = os.path.abspath(ino) if ino else os.path.join(ROOT, "Control", "ElevatorCar", "new_elev_refactored",
+                                                        "original", "new_elev__1.ino")
+    stale = os.path.exists(exe) and os.path.exists(src) and os.path.getmtime(src) > os.path.getmtime(exe)
+    if ino or stale or not os.path.exists(exe):                 # 펌웨어가 바뀌었으면 다시 빌드
         subprocess.run(["sh", os.path.join(sim_dir, "build.sh")] + ([os.path.abspath(ino)] if ino else []),
                        check=True)
     master, slave = pty.openpty()
@@ -894,6 +999,49 @@ def open_bridge(a):
 
 
 # ====================================================================== main
+def apply_arch(a, bridge, beams, cloud) -> Dict[str, str]:
+    """--arch 에 맞춰 태스크별 스케줄링을 건다. mono 는 아무것도 하지 않는다 (예전 구조).
+
+    sched·split
+      안전 루프(이 프로세스의 메인 스레드)  코어 0, SCHED_FIFO 50
+      ESP32 수신 스레드                     코어 0, SCHED_FIFO 49
+      빔 센서 프로세스                      코어 0, SCHED_FIFO 48
+      클라우드 전송 스레드                  nice +10
+      비전 프로세스 (영상마다 새로 뜸)      코어 1~3, SCHED_OTHER, onnxruntime 스레드 3 (e2e_vision 에서)
+      클립 인코딩·업로드 스레드            nice +10 (e2e_vision 에서)
+      자세 해석 프로세스 (split)            코어 0, SCHED_OTHER (안전 루프가 선점)
+    split 은 여기에 더해 안전 루프를 '입력이 오면 바로 깨는' 방식으로 돌린다 (ESP32·빔·비전 입력이 WAKE 를 켬).
+    """
+    st: Dict[str, str] = {}
+    if a.arch == "mono":
+        return {"all": "기본 (스케줄링 없음)"}
+    safety = sorted(e2e_sched.cpus_safety())
+    if bridge:
+        for t in threading.enumerate():
+            fn = getattr(t, "_target", None)
+            if getattr(fn, "__self__", None) is bridge or getattr(fn, "__self__", None) is getattr(bridge, "io", None):
+                st[f"esp32_{fn.__name__}"] = e2e_sched.apply(t.native_id, safety, fifo=49)
+        if a.arch == "split":
+            orig = bridge._rx.put
+
+            def put(*x, **k):
+                orig(*x, **k)
+                WAKE.set()
+            bridge._rx.put = put
+    if beams and beams.proc:
+        st["beam_sensor"] = e2e_sched.apply(beams.proc.pid, safety, fifo=48)
+    if beams and a.arch == "split":
+        beams.start_wakeup()
+        st["beam_rx"] = e2e_sched.apply(beams._thread.native_id, safety, fifo=48)
+    if cloud.link is not None:
+        st["cloud"] = e2e_sched.apply(cloud.link._thread.native_id, nice=10)
+    st["safety_loop"] = e2e_sched.apply(0, safety, fifo=50)       # 마지막: 이후 만드는 스레드·프로세스가 물려받음
+    log("스케줄링: " + ", ".join(f"{k}={v}" for k, v in st.items()))
+    if any("FIFO:" in v for v in st.values()):
+        log("  ※ SCHED_FIFO 권한 없음 → 코어 고정·nice 만 적용. e2e/README.md '스케줄링 권한' 참고")
+    return st
+
+
 LAST_RUN_DIR: Optional[str] = None
 
 
@@ -912,7 +1060,8 @@ def main(argv=None) -> int:
     ap.add_argument("--depart", default="prompt",
                     help="실제 ESP32 출발 방법: prompt (화면 안내에 맞춰 사람이 누름) | gpio:<select>,<execute> | pipe:<경로>")
     ap.add_argument("--fake-floor-s", type=float, default=2.0, help="가짜 ESP32·시뮬레이터 한 층 이동 시간")
-    ap.add_argument("--trip-s", type=float, default=8.0, help="--esp32 none 일 때 출발 뒤 도착까지 (영상에 도착이 없으면)")
+    ap.add_argument("--trip-s", type=float,
+                    help="--esp32 none 일 때 출발 뒤 도착까지 (영상에 도착이 없으면). 기본 (꼭대기층-1) × --fake-floor-s")
     ap.add_argument("--beam", default="scenario", help="scenario | gpio[:BCM핀, 기본 26] | udp[:포트]")
     ap.add_argument("--beam-port", type=int, default=5601, help="빔 센서 UDP 포트")
     ap.add_argument("--beam-invert", action="store_true", help="beam_sensor.py --invert (센서 극성이 반대일 때)")
@@ -929,13 +1078,23 @@ def main(argv=None) -> int:
     ap.add_argument("--rules", default=RULES_JSON)
     ap.add_argument("--model", help="포즈 모델을 바꿔 시험 (예: Vision/models/yolo11n-pose_320.onnx)")
     ap.add_argument("--threads", type=int, default=0, help="onnxruntime 스레드 (0 = 설정 파일 값)")
-    ap.add_argument("--loop-ms", type=float, default=10.0, help="안전 루프 주기")
+    ap.add_argument("--loop-ms", type=float, default=10.0, help="안전 루프 주기 (split 은 최대 대기 시간)")
+    ap.add_argument("--arch", default="split", choices=("mono", "sched", "split"),
+                    help="split(기본): 자세 해석을 별도 프로세스로, 안전 루프는 입력이 오면 바로 깸 / "
+                         "mono: 예전 구조(스케줄링 없음) / sched: mono + OS 스케줄링 — 비교용")
+    ap.add_argument("--pose-fifo", type=int, default=40,
+                    help="split: 자세 해석 프로세스 SCHED_FIFO 우선순위 (0 = 보통 우선순위)")
+    ap.add_argument("--vision-cpus", default="all", choices=("rest", "all"),
+                    help="sched·split 에서 비전 코어: all = 전부(기본, SCHED_FIFO 인 안전 루프가 선점), "
+                         "rest = 0번 뺀 나머지 (SCHED_FIFO 권한이 없을 때)")
     ap.add_argument("--tail-s", type=float, default=1.0, help="영상이 끝난 뒤 더 기다리는 시간")
     ap.add_argument("--max-tail", type=float, default=20.0)
     ap.add_argument("--repeat", type=int, default=1)
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--out", help="결과 폴더 (기본 out/e2e/<시각>_<모드>)")
     a = ap.parse_args(argv)
+    if a.trip_s is None:
+        a.trip_s = (a.top_floor - MIN_FLOOR) * a.fake_floor_s
     if a.cert_dir:
         a.cert_dir = os.path.expanduser(a.cert_dir)
     else:
@@ -977,13 +1136,21 @@ def main(argv=None) -> int:
             presser = GpioPresser(s, e)
         elif kind == "pipe":
             presser = PipePresser(arg)
+        if presser:
+            presser.fw_floors = a.fw_floors
         else:
             sys.exit(f"--depart 를 모름: {a.depart}")
-        presser.fw_floors = a.fw_floors
     cloud = Cloud(a.cloud, a.thing, a.aws_endpoint, a.cert_dir)
     if not cloud.wait_connected(bridge=bridge):
         log("※ AWS 연결이 아직 안 됨 — 이벤트는 큐에 쌓였다가 연결되면 나간다 (ack 시간은 그만큼 길게 나옴)")
 
+    a.sched_status = apply_arch(a, bridge, beams_gpio, cloud)
+    with open(os.path.join(run_dir, "run.json"), "r+", encoding="utf-8") as f:
+        meta = json.load(f)
+        meta.update({"arch": a.arch, "sched": a.sched_status})
+        f.seek(0)
+        json.dump(meta, f, ensure_ascii=False, indent=1)
+        f.truncate()
     log(f"결과 폴더: {os.path.relpath(run_dir, ROOT)}  영상 {len(videos)}편 × {a.repeat}회  "
         f"esp32={a.esp32} beam={a.beam} cloud={a.cloud} clip={a.clip}")
     try:
@@ -1018,6 +1185,8 @@ def main(argv=None) -> int:
             bridge.close()
         if getattr(a, "_sim", None):
             a._sim.terminate()
+        if a.arch != "mono":                                    # 같은 프로세스에서 다음 실행(--compare-arch)에 물려주지 않음
+            e2e_sched.apply(0, range(e2e_sched.N_CPU), other=True)
         if beams_gpio:
             beams_gpio.close()
         rec.close()
