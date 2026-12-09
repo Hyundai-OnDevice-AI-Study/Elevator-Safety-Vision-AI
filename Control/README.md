@@ -61,7 +61,7 @@ python Control/pi_manual_demo_v5.py --port /dev/ttyUSB0 --ai --mode auto --beam-
 
 ```
 PROTOCOL.md  ESP32 ↔ Pi 시리얼 프로토콜 (초안) — 명령·응답·하트비트·끊김 시 안전 동작·검증 시나리오
-Arduino_car  ESP32 펌웨어 (지금: 버튼 운행만. PROTOCOL.md 6장대로 바꿀 것)
+ElevatorCar/ ESP32 펌웨어 (new_elev_refactored/new_elev)
 pi/          Raspberry Pi 쪽
   door_control/esp32_link.py    프로토콜 처리 (입출력 없음)
   door_control/esp32_bridge.py  시리얼 브리지 + 손으로 시험하는 창 (--port / --fake)
