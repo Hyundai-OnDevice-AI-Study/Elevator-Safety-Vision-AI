@@ -7,7 +7,7 @@
     "lean_away": 0.1,
     "lean_base_tau_s": 3.0,
     "brace_s": 0.4,
-    "drag_speed": 0.3,
+    "drag_speed": 0.25,
     "brace_memory_s": 1.0,
     "gait_s": 1.5,
     "gait_amp": 0.05,
