@@ -124,5 +124,8 @@
   ],
   "normal_ride_004": [
     [0, "door", "open"], [11.8, "door", "closing"], [13.8, "door", "closed"], [14.8, "car", "moving"]
+  ],
+  "real_010": [
+    [0.0, "door", "open"], [0.8, "door", "closing"], [1.5, "door", "closed"], [2.0, "car", "moving"], [10.0, "beam", "top", 0.15]
   ]
 }

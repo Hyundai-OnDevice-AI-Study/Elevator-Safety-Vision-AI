@@ -1,5 +1,5 @@
 {
-  "_comment": "scarf_entrap_002.mp4 전용 설정. 천장 모서리 어안 시점. 문틈이 렌즈 때문에 살짝 휘어 보임. 문틈은 여러 프레임 중간값 화면에서 어두운 틈의 가운데를 직선으로 맞춘 값.",
+  "_comment": "real_010.mp4 전용 설정. 휴대폰을 천장 가까이 두고 문을 정면으로 찍은 구도(세로 영상). 바닥 보정(floor)은 vision_real_e.json 과 같은 값. 문틈 선(gap_p1, gap_p2)은 문 가운데 세로 이음선이 아니라 문 아래 문턱 선(floor.sill)으로 잡았다. 해석 코드의 일부 판정(버티다 쓰러짐, 발목이 안 보일 때의 기울기)이 문틈 선에서의 화면 거리를 쓰는데, 정면 카메라에서 세로 이음선을 쓰면 좌우 이동이 문 쪽 이동으로 계산되기 때문.",
   "vision": {
     "video": "videos/scarf/scarf_entrap_002.mp4",
     "pose_model": "models/yolo11n-pose-ft256real_int8_static.onnx",
@@ -15,18 +15,18 @@
   "pet": {
     "enabled": true,
     "model": "models/yolo11n_320.onnx",
-    "input_size": 320,
+    "input_size": 256,
     "conf_thr": 0.35,
     "every_n": 3
   },
   "door": {
     "gap_p1": [
-      0.4758,
-      0.0029
+      0.3235,
+      0.3967
     ],
     "gap_p2": [
-      0.458,
-      0.4329
+      0.6029,
+      0.4545
     ],
     "zone_width": 0.1,
     "button_panel": [

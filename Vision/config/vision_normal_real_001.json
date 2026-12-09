@@ -15,7 +15,7 @@
   "pet": {
     "enabled": true,
     "model": "models/yolo11n_320.onnx",
-    "input_size": 320,
+    "input_size": 256,
     "conf_thr": 0.35,
     "every_n": 3
   },

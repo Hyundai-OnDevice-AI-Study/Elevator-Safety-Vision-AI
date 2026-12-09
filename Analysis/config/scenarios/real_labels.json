@@ -1,0 +1,14 @@
+[
+ {"name": "real_001", "cfg": "vision_real_a.json", "expected_max_level": 3, "event_start_s": 1.9, "device_events": [[0.0,"door","closed"],[2.1,"beam","bottom_blocked"],[2.2,"beam","bottom_clear"]], "_note": "사고인지 정상인지, 사고 시작 시각, 문 상태를 채워 주세요"},
+ {"name": "real_002", "cfg": "vision_real_a.json", "expected_max_level": 3, "event_start_s": 0.8, "device_events": [[0.0, "door", "closed"], [1.1, "beam", "top_blocked"], [1.2, "beam", "top_clear"]], "_note": ""},
+ {"name": "real_003", "cfg": "vision_real_b.json", "expected_max_level": 3, "event_start_s": 0.1, "device_events": [[0.0, "door", "closed"], [0.5, "beam", "bottom_blocked"], [0.6, "beam", "bottom_clear"]], "_note": ""},
+ {"name": "real_004", "cfg": "vision_real_b.json", "expected_max_level": 3, "event_start_s": 2.4, "device_events": [[0.0, "door", "closed"], [2.7, "beam", "top_blocked"], [2.8, "beam", "top_clear"]], "_note": ""},
+ {"name": "real_005", "cfg": "vision_real_c.json", "expected_max_level": 3, "event_start_s": 2.1, "device_events": [[0.0, "door", "closed"], [2.4, "beam", "top_blocked"], [2.5, "beam", "top_clear"]], "_note": ""},
+ {"name": "real_006", "cfg": "vision_real_d.json", "expected_max_level": 3, "event_start_s": 0.5, "device_events": [[0.0, "door", "closed"], [1.0, "beam", "top_blocked"], [1.1, "beam", "top_clear"]], "_note": ""},
+ {"name": "real_007", "cfg": "vision_real_e.json", "expected_max_level": 3, "event_start_s": 3.6, "device_events": [[0.0, "door", "open"], [2.4, "door", "closed"], [4.2, "beam", "bottom_blocked"], [4.3, "beam", "bottom_clear"]], "_note": ""},
+ {"name": "real_008", "cfg": "vision_real_e.json", "expected_max_level": 3, "event_start_s": 1.4, "device_events": [[0.0, "door", "closed"], [2.2, "beam", "bottom_blocked"], [2.3, "beam", "bottom_clear"]], "_note": ""},
+ {"name": "real_009", "cfg": "vision_real_e.json", "expected_max_level": 3, "event_start_s": 3.0, "device_events": [[0.0, "door", "closed"], [3.5, "beam", "bottom_blocked"], [3.6, "beam", "bottom_clear"]], "_note": ""},
+ {"name": "real_010", "cfg": "vision_real_e.json", "expected_max_level": 3, "event_start_s": 10.4, "device_events": [[0.0, "door", "open"], [9.9, "door", "closed"], [11.5, "beam", "top_blocked"], [12.0, "beam", "top_clear"]], "_note": ""},
+ {"name": "real_011", "cfg": "vision_real_e.json", "expected_max_level": 0, "event_start_s": null, "device_events": [[0.0, "door", "closed"], [17.0, "door", "open"]], "_note": ""},
+ {"name": "real_012", "cfg": "vision_real_e.json", "expected_max_level": 3, "event_start_s": 20.4, "device_events": [[0.0, "door", "closed"], [4.4, "door", "open"], [14.0, "door", "closed"], [21.0, "beam", "bottom_blocked"], [22.0, "beam", "bottom_clear"]], "_note": ""}
+]

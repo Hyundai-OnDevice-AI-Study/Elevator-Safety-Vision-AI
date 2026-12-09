@@ -2,8 +2,8 @@
   "_comment": "scarf_entrap_001.mp4 전용 설정. 정면에 가까운 시점. 사람은 문 오른쪽 옆에 서 있음. 문틈은 여러 프레임 중간값 화면에서 어두운 틈의 가운데를 직선으로 맞춘 값.",
   "vision": {
     "video": "videos/scarf/scarf_entrap_001.mp4",
-    "pose_model": "models/yolo11n-pose-ft_320_int8_static.onnx",
-    "input_size": 320,
+    "pose_model": "models/yolo11n-pose-ft256real_int8_static.onnx",
+    "input_size": 256,
     "conf_thr": 0.4,
     "iou_thr": 0.5,
     "max_persons": 5,
@@ -15,48 +15,48 @@
   "pet": {
     "enabled": true,
     "model": "models/yolo11n_320.onnx",
-    "input_size": 320,
+    "input_size": 256,
     "conf_thr": 0.35,
     "every_n": 3
   },
   "door": {
     "gap_p1": [
-      0.4784,
-      0.1786
+      0.3435,
+      0.6343
     ],
     "gap_p2": [
-      0.4885,
-      0.6571
+      0.6768,
+      0.69
     ],
     "zone_width": 0.1,
     "button_panel": [
-      0.1069,
-      0.2243,
-      0.2824,
-      0.5214
+      0.084,
+      0.2286,
+      0.2774,
+      0.5157
     ],
     "inside_point": [
-      0.57,
-      0.8729
+      0.4707,
+      0.8971
     ],
     "exclude": [],
     "ignore": [
       [
         [
-          0.2443,
-          0.19
+          0.2468,
+          0.1914
         ],
         [
-          0.7735,
-          0.1629
+          0.7761,
+          0.1643
         ],
         [
-          0.6692,
-          0.69
+          0.6743,
+          0.6929
         ],
         [
           0.3359,
-          0.6343
+          0.6371
         ]
       ]
     ]
